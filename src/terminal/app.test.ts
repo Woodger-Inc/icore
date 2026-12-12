@@ -101,6 +101,54 @@ describe('isTerminalCommandOutput', () => {
 });
 
 describe('createTerminalApp', () => {
+  test('keeps the exposed registry and output bound to the running app', async () => {
+    const list = defineCommand({ path: ['list'], options: {}, handle: () => 'ok' });
+    const commands = createCommands([list]);
+    const replacement = createCommands([list]);
+    const memory = createMemoryOutput();
+    const presentation = createPresentation();
+    const app = createTerminalApp({ commands, output: memory.output, presentation });
+
+    assert.equal(Reflect.set(app, 'commands', replacement), false);
+    assert.equal(Reflect.set(app, 'output', createOutput()), false);
+    assert.equal(Reflect.set(app, 'presentation', createPresentation()), false);
+    assert.equal(app.commands, commands);
+    assert.equal(app.output, memory.output);
+    assert.equal(app.presentation, presentation);
+
+    const prepared = await app.commands.prepare(['list']);
+
+    assert.equal(await app.runPrepared(prepared), 0);
+    assert.equal(await app.run(['list']), 0);
+    assert.deepEqual(memory.read(), { stdout: 'okok', stderr: '' });
+
+    function checkAppBindings(): void {
+      // @ts-expect-error Команды выбираются при создании приложения.
+      app.commands = replacement;
+      // @ts-expect-error Новый канал вывода требует отдельного экземпляра приложения.
+      app.output = createOutput();
+      // @ts-expect-error Способ представления закреплён за экземпляром приложения.
+      app.presentation = createPresentation();
+    }
+
+    void checkAppBindings;
+  });
+
+  test('retains the error policy selected at construction', async () => {
+    const memory = createMemoryOutput();
+    const config = {
+      commands: createCommands([]),
+      output: memory.output,
+      errorPolicy: { renderError: () => 'original', resolveExitCode: () => 2 }
+    };
+    const app = createTerminalApp(config);
+
+    config.errorPolicy = { renderError: () => 'replacement', resolveExitCode: () => 3 };
+
+    assert.equal(await app.reportError(new Error('failed')), 2);
+    assert.equal(memory.read().stderr, 'original');
+  });
+
   test('accepts commands with void and prepared payloads', async () => {
     const memory = createMemoryOutput();
     const presentation = createPresentation();

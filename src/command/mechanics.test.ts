@@ -267,6 +267,52 @@ void assertBoundCommandInferenceContract;
 void assertBoundCommandConstraints;
 
 describe('createCommands', () => {
+  test('keeps the registered paths, aliases and option schema immutable', async () => {
+    const path: ['jobs'] = ['jobs'];
+    const aliases: [['ls']] = [['ls']];
+    const options = { format: { type: 'string' as const, choices: ['table', 'csv'] } };
+    const list = defineCommand({ path, aliases, options, handle() {} });
+    const definitions = [list];
+    const commands = createCommands(definitions);
+    const prepared = await commands.prepare(['ls']);
+
+    assert.equal(Reflect.set(commands.definitions, 'length', 0), false);
+    assert.equal(Reflect.set(commands.registry.commands, 'length', 0), false);
+    assert.equal(Reflect.set(list.path, 0, 'other'), false);
+    assert.ok(list.aliases);
+    assert.equal(Reflect.set(list.aliases[0], 0, 'other'), false);
+    assert.equal(Reflect.set(list.options.format, 'type', 'number'), false);
+    assert.equal(Reflect.set(list.options.format.choices, 0, 'other'), false);
+    assert.deepEqual(prepared.matchedPath, ['ls']);
+
+    function checkReadonlyTypes(): void {
+      // @ts-expect-error Изменяемый массив на входе не даёт права добавлять команды в реестр.
+      commands.definitions.push(list);
+      // @ts-expect-error Низкоуровневый реестр предоставляет тот же неизменяемый список.
+      commands.registry.commands.pop();
+      // @ts-expect-error Обработчик нельзя подменить после регистрации.
+      commands.run = createCommands(definitions).run;
+      // @ts-expect-error Основной путь зафиксирован при объявлении.
+      list.path[0] = 'jobs';
+      // @ts-expect-error Список альтернативных путей зафиксирован при объявлении.
+      list.aliases?.pop();
+      if (list.aliases) {
+        // @ts-expect-error Вложенные пути тоже доступны только для чтения.
+        list.aliases[0][0] = 'ls';
+      }
+      // @ts-expect-error Схему нельзя подменить через дескриптор.
+      list.options.format = options.format;
+      // @ts-expect-error Поля описания опции защищены от изменений.
+      list.options.format.type = 'string';
+      // @ts-expect-error Список допустимых значений принадлежит дескриптору.
+      list.options.format.choices.push('json');
+      // @ts-expect-error Выбранное имя не позволяет менять путь в реестре.
+      prepared.matchedPath[0] = 'ls';
+    }
+
+    void checkReadonlyTypes;
+  });
+
   test('creates a command mechanics facade', async () => {
     const command = defineCommand({
       path: ['users', 'get-accounts'],

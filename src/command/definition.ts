@@ -3,7 +3,12 @@
  * Only the descriptor is public. Execution hooks stay private to this package.
  */
 
-import type { InferOptions, InferProvidedOptions, OptionsSchema } from '../options/schema';
+import type {
+  InferOptions,
+  InferProvidedOptions,
+  OptionDefinition,
+  OptionsSchema
+} from '../options/schema';
 
 export type CommandPath = readonly [string, ...string[]];
 
@@ -74,6 +79,18 @@ declare class CommandIdentity {
 
 declare const commandTypes: unique symbol;
 
+type SnapshotPaths<T extends readonly CommandPath[]> = {
+  readonly [Index in keyof T]: Readonly<T[Index]>;
+};
+
+type SnapshotOption<T> = T extends OptionDefinition ? {
+  readonly [Key in keyof T]: Key extends 'choices' ? Readonly<T[Key]> : T[Key];
+} : never;
+
+type SnapshotSchema<T extends OptionsSchema> = {
+  readonly [Name in keyof T]: SnapshotOption<T[Name]>;
+};
+
 /** An immutable descriptor returned by define(). Carries inferred types without exposing hooks. */
 export type DefinedCommand<
   TSchema extends OptionsSchema = OptionsSchema,
@@ -84,12 +101,16 @@ export type DefinedCommand<
   TPayload = unknown,
   TAliases extends readonly CommandPath[] = readonly CommandPath[],
   TRequired extends boolean = false
-> = CommandIdentity & Description<TSchema, TPath, TAliases> & Metadata<TMetadata, TRequired> & {
+> = CommandIdentity & Description<
+  SnapshotSchema<TSchema>,
+  Readonly<TPath>,
+  SnapshotPaths<TAliases>
+> & Metadata<TMetadata, TRequired> & {
   readonly [commandTypes]: {
     context: TContext;
     result: TResult;
     payload: TPayload;
-    aliases: TAliases;
+    aliases: SnapshotPaths<TAliases>;
   };
 };
 
@@ -176,11 +197,19 @@ export function commandHooks(command: DefinedCommand): Hooks {
 }
 
 function copyPath(path: CommandPath): CommandPath {
-  if (!path.length || path.some((part) => !part || /\s/.test(part) || part.startsWith('-'))) {
+  const words = [...path] as const;
+
+  if (
+    !Array.isArray(path)
+    || words.length === 0
+    || words.some((word) =>
+      typeof word !== 'string' || !word || /\s/.test(word) || word.startsWith('-')
+    )
+  ) {
     throw new TypeError('Expected nonempty command words without whitespace or leading dashes');
   }
 
-  return Object.freeze([...path] as const);
+  return Object.freeze(words);
 }
 
 function copySchema(options: OptionsSchema): OptionsSchema {
@@ -213,7 +242,7 @@ export function defineCommand<
   const descriptor = Object.freeze({
     ...description,
     path: copyPath(path),
-    ...(aliases === undefined ? {} : { aliases: Object.freeze(aliases.map(copyPath)) }),
+    ...(aliases === undefined ? {} : { aliases: Object.freeze(Array.from(aliases, copyPath)) }),
     options: copySchema(options)
   }) as unknown as DefinedCommand<S, Context, Result, P, M, Payload, A>;
 

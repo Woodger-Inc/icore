@@ -47,7 +47,7 @@ declare class PreparationIdentity {
 
 export type CommandRegistry<T extends readonly DefinedCommand[]> = {
   readonly [registryBrand]: true;
-  readonly commands: T;
+  readonly commands: Readonly<T>;
   readonly commandNames: readonly CommandName<T[number]>[];
 };
 
@@ -71,20 +71,20 @@ export type PreparedCommand<C extends DefinedCommand> =
   C extends DefinedCommand ? PreparedRoute<C> : never;
 
 export type Commands<T extends readonly DefinedCommand[]> = {
-  readonly definitions: T;
+  readonly definitions: Readonly<T>;
   readonly names: readonly CommandName<T[number]>[];
   readonly registry: CommandRegistry<T>;
-  resolve(positionals: readonly string[]): ResolvedCommand<T[number]>;
-  resolveFromArgs(args: readonly string[]): ResolvedCommand<T[number]>;
-  prepare(args: readonly string[]): Promise<PreparedCommand<T[number]>>;
-  run<P extends PreparedCommand<T[number]>>(
+  readonly resolve: (positionals: readonly string[]) => ResolvedCommand<T[number]>;
+  readonly resolveFromArgs: (args: readonly string[]) => ResolvedCommand<T[number]>;
+  readonly prepare: (args: readonly string[]) => Promise<PreparedCommand<T[number]>>;
+  readonly run: <P extends PreparedCommand<T[number]>>(
     prepared: P,
     context: NoInfer<SharedCommandContext<P['command']>>
-  ): Promise<CommandResult<P['command']>>;
-  runFromArgs(
+  ) => Promise<CommandResult<P['command']>>;
+  readonly runFromArgs: (
     args: readonly string[],
     context: SharedCommandContext<T[number]>
-  ): Promise<CommandResult<T[number]>>;
+  ) => Promise<CommandResult<T[number]>>;
 };
 
 export type Command = {
@@ -190,7 +190,7 @@ function createCommandWithTypes(
       }
 
       members.add(command);
-      return command;
+      return command as BoundDefinition<CommandTypeBindings>;
     }) as BoundDefineCommand<CommandTypeBindings>,
     registry(definitions) {
       definitions.forEach(check);

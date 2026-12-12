@@ -163,18 +163,18 @@ export type TerminalAppOptions<
 export type TerminalApp<
   TCommands extends readonly TerminalCommandDefinition[]
 > = {
-  commands: Commands<TCommands>;
-  presentation: Presentation;
-  output: Output;
+  readonly commands: Commands<TCommands>;
+  readonly presentation: Presentation;
+  readonly output: Output;
   /** Renders an error to stderr and returns its process-style exit code. */
-  reportError(
+  readonly reportError: (
     error: unknown,
     context?: TerminalErrorContext<TerminalErrorPreparedCommand<TCommands>>
-  ): Promise<number>;
+  ) => Promise<number>;
   /** Prepare an executable command for later managed execution. */
-  prepare(args: readonly string[]): Promise<PreparedCommand<TCommands[number]>>;
+  readonly prepare: (args: readonly string[]) => Promise<PreparedCommand<TCommands[number]>>;
   /** Acquire context, execute, deliver output and release resources. */
-  runPrepared(prepared: PreparedCommand<TCommands[number]>): Promise<number>;
+  readonly runPrepared: (prepared: PreparedCommand<TCommands[number]>) => Promise<number>;
   /**
    * Renders and writes already obtained terminal output.
    *
@@ -182,20 +182,20 @@ export type TerminalApp<
    * command result when line output is desired. Rejects with the original error
    * without invoking terminal error policy.
    */
-  writePreparedOutput(
+  readonly writePreparedOutput: (
     prepared: PreparedCommand<TCommands[number]>,
     output: TerminalCommandOutput
-  ): Promise<void>;
+  ) => Promise<void>;
   /**
    * Renders and writes output, returning failures without invoking error policy.
    * Keep resources open until completion; stream failures have the write phase.
    */
-  tryWritePreparedOutput(
+  readonly tryWritePreparedOutput: (
     prepared: PreparedCommand<TCommands[number]>,
     output: TerminalCommandOutput
-  ): Promise<TerminalOutputAttempt>;
+  ) => Promise<TerminalOutputAttempt>;
   /** Dispatch a shortcut or run a complete managed command. */
-  run(args: readonly string[]): Promise<number>;
+  readonly run: (args: readonly string[]) => Promise<number>;
 };
 
 /**
@@ -242,7 +242,7 @@ export function createTerminalApp<
 ): TerminalApp<TCommands> {
   type TPrepared = PreparedCommand<TCommands[number]>;
 
-  const { commands, createContext } = options;
+  const { commands, createContext, errorPolicy } = options;
   const shortcuts = { ...options.shortcuts };
   const schema = shortcutOptions(commands.definitions, shortcuts);
   const presentation = options.presentation ?? createPresentation();
@@ -255,15 +255,15 @@ export function createTerminalApp<
       phase: 'external'
     }
   ): Promise<number> {
-    const renderedError = options.errorPolicy?.renderError === undefined
+    const renderedError = errorPolicy?.renderError === undefined
       ? renderTerminalError(error)
-      : options.errorPolicy.renderError(error, context);
+      : errorPolicy.renderError(error, context);
 
     await output.error(renderedError);
 
-    return options.errorPolicy?.resolveExitCode === undefined
+    return errorPolicy?.resolveExitCode === undefined
       ? resolveTerminalExitCode()
-      : options.errorPolicy.resolveExitCode(error, context);
+      : errorPolicy.resolveExitCode(error, context);
   }
 
   async function writePreparedOutput(
@@ -357,7 +357,7 @@ export function createTerminalApp<
     return { prepared: await prepareInvocation(commands.registry, invocation) };
   }
 
-  return {
+  const app: TerminalApp<TCommands> = {
     commands,
     presentation,
     output,
@@ -389,6 +389,8 @@ export function createTerminalApp<
         : runPrepared(input.prepared, args);
     }
   };
+
+  return Object.freeze(app);
 }
 
 function renderTerminalOutput(

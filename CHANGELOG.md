@@ -24,6 +24,7 @@ See the [migration guide](docs/migration-4.md) for the new declaration and execu
 - Type declarations now use `NoInfer` and require TypeScript 5.4 or later.
 - Select the longest command path before parsing options. Validation failures stay with that path.
 - Register opaque command descriptors. Bound registries and direct runners accept only descriptors from their builder. Pass `metadataRequired` to the builder at runtime.
+- Bind terminal dependencies at construction. The public app interface, registry lists, paths, aliases and option schemas are read-only in TypeScript and at runtime.
 - Require the payload producer and validate the issuing registry on every prepared execution. The low-level `runPreparedCommand` takes the registry first.
 - Terminal handlers return supported output only. Mixed command registries require a common context until narrowed.
 - Enforce safe integers and reject decimal fractions that would round to integers. Invalid integer input retains its original text in structured details.
@@ -38,6 +39,7 @@ See the [migration guide](docs/migration-4.md) for the new declaration and execu
 
 - Await Node writable callbacks as well as backpressure and reject writes to failed streams.
 - Check code-specific error details at construction and in error guards, including errors from another package copy.
+- Reject missing path and alias segments at definition time so that an incomplete route cannot shadow a shorter command.
 
 ## [3.0.2] - 2026-12-02
 
