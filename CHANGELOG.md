@@ -28,6 +28,7 @@ See the [migration guide](docs/migration-4.md) for the new declaration and execu
 - Require the payload producer and validate the issuing registry on every prepared execution. The low-level `runPreparedCommand` takes the registry first.
 - Terminal handlers return supported output only. Mixed command registries require a common context until narrowed.
 - Enforce safe integers and reject decimal fractions that would round to integers. Invalid integer input retains its original text in structured details.
+- Updated the development toolchain to `@types/node` 26.6.12, FWA 2.1.6, and Oxlint 1.97.0.
 
 ### Added
 

@@ -37,9 +37,9 @@
     "lint": "oxlint src"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
-    "fwa": "^2.1.5",
-    "oxlint": "^1.96.0",
+    "@types/node": "^26.6.12",
+    "fwa": "^2.1.6",
+    "oxlint": "^1.97.0",
     "oxlint-tsgolint": "^7.0.2009",
     "typescript": "^7.0.2"
   }
