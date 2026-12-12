@@ -1,17 +1,12 @@
 /**
- * The package entrypoint exposes the supported command mechanics API.
+ * The package entry point defines the CLI functions and types available to applications.
  *
- * Allowed here:
- * - re-exporting public argv parser contracts;
- * - re-exporting public option schema contracts;
- * - re-exporting public command registry contracts;
- * - re-exporting public presentation and semantic output contracts;
- * - re-exporting public terminal app composition contracts;
- *
- * This file must not contain parser, validator, or command execution logic.
+ * It exports the public contracts for argument parsing, commands, presentation, output and the
+ * terminal app. Each module implements its own contract.
  */
 
 export { parseArgv, type ParsedArgv } from './argv/parser';
+export type { BoundCommandDefinition } from './command/definition';
 export {
   createCommand,
   createCommands,
@@ -29,17 +24,21 @@ export {
   type Command,
   type CommandAcceptedPath,
   type CommandContext,
+  type CommandBehavior,
   type CommandDefinition,
+  type CommandSpec,
+  type DefinedCommand,
+  type SharedCommandContext,
   type CommandInput,
   type CommandName,
   type CommandPath,
   type CommandPayload,
   type CommandRegistry,
-  type CommandResolutionOptions,
   type CommandResult,
   type CommandTypeBindings,
   type Commands,
   type PreparedCommand,
+  type PreparedRoute,
   type PreparedCommandInput,
   type ResolvedCommand
 } from './command/mechanics';
@@ -109,6 +108,8 @@ export {
   type BackpressureTextSink,
   type TextWriter
 } from './output/text-writer';
+export type { ResourceScope } from './command/lifecycle';
+export type { TerminalShortcuts } from './terminal/shortcuts';
 export {
   createTerminalApp,
   isTerminalCommandOutput,

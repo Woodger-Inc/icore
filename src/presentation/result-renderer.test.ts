@@ -3,6 +3,35 @@ import { describe, test } from 'node:test';
 import { isPresentationResult, renderPresentationResult } from './result-renderer';
 
 describe('renderPresentationResult', () => {
+  test('preserves text cells when rendering explicit table rows', () => {
+    const result = { type: 'table', rows: [['1,2', 'x']] } as const;
+
+    assert.equal(renderPresentationResult(result), '1,2  x\n');
+    assert.equal(renderPresentationResult(result, 'csv'), '"1,2",x\n');
+    assert.deepEqual(JSON.parse(renderPresentationResult(result, 'json')), result.rows);
+  });
+
+  test('preserves scalar types in JSON and formats CSV cells as terminal text', () => {
+    const result = { type: 'csv', rows: [[1, true, 'a,b']] } as const;
+
+    assert.equal(renderPresentationResult(result, 'table'), '1  true  a,b\n');
+    assert.equal(renderPresentationResult(result, 'csv'), '1,true,"a,b"\n');
+    assert.deepEqual(JSON.parse(renderPresentationResult(result, 'json')), result.rows);
+  });
+
+  test('renders a single record as a CSV header followed by one row', () => {
+    const result = { type: 'record', value: { id: 1, name: 'a,b', extra: null } } as const;
+
+    assert.equal(renderPresentationResult(result, 'csv'), 'id,name,extra\n1,"a,b",\n');
+  });
+
+  test('omits headers for missing records and empty lists in text formats', () => {
+    for (const format of ['table', 'csv'] as const) {
+      assert.equal(renderPresentationResult({ type: 'record', value: null }, format), '');
+      assert.equal(renderPresentationResult({ type: 'records', value: [] }, format), '');
+    }
+  });
+
   test('renders records as table by default', () => {
     const output = renderPresentationResult({
       type: 'records',

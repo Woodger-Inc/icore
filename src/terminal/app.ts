@@ -1,23 +1,28 @@
 /**
- * The terminal app module composes command, presentation, and output mechanics.
+ * Connects the command registry to context creation, rendering, output and error handling.
  *
- * Allowed here:
- * - preparing and running command facades;
- * - rendering presentation results;
- * - writing command output through the output facade;
- * - reporting terminal errors through caller-configured policy;
- *
- * This file must not contain argv tokenization, option validation internals,
- * domain behavior, or application-specific report mapping.
+ * The application supplies its rules and dependencies. The command and option modules parse
+ * arguments and validate values.
  */
 
-import type {
-  CommandPath,
-  CommandContext,
-  CommandResolutionOptions,
-  Commands,
-  PreparedCommand
+import {
+  assertPreparedCommand,
+  executePreparedCommand,
+  parseInvocation,
+  prepareInvocation,
+  type DefinedCommand,
+  type SharedCommandContext,
+  type Commands,
+  type PreparedCommand
 } from '../command/mechanics';
+import type { OutputAttempt, ResourceScope } from '../command/lifecycle';
+import { CliUsageError } from '../errors/cli-usage-error';
+import {
+  selectShortcut,
+  shortcutOptions,
+  type Shortcut,
+  type TerminalShortcuts
+} from './shortcuts';
 import type { OptionsSchema } from '../options/schema';
 import {
   createPresentation,
@@ -29,10 +34,8 @@ import { isPresentationResult } from '../presentation/result-renderer';
 import { createOutput, type Output } from '../output/facade';
 
 /**
- * Supported terminal output shapes for the terminal app boundary.
- *
- * Terminal output may be ready text, streaming text, a presentation view, or
- * no output. Other result shapes are rejected before writing to stdout.
+ * A handler can return text, an async iterable of strings, a presentation result or no value. The
+ * terminal rejects other results before writing to stdout.
  */
 export type TerminalCommandOutput =
   | string
@@ -41,34 +44,24 @@ export type TerminalCommandOutput =
   | undefined;
 
 /**
- * Outcome of rendering and writing output without invoking terminal error policy.
- * Failures retain the original thrown value and its phase; stdout may already
- * contain partial output when writing fails.
+ * The outcome of an output attempt that bypasses the error policy. A failure preserves the phase
+ * and original error. Some output may already have reached stdout.
  */
-export type TerminalOutputAttempt =
-  | {
-    ok: true;
-  }
-  | {
-    ok: false;
-    phase: 'render' | 'write';
-    error: unknown;
-  };
+export type TerminalOutputAttempt = OutputAttempt;
 
-/** Terminal operation in which an error was observed. */
+/** The terminal operation in which the failure occurred. */
 export type TerminalErrorPhase =
   | 'prepare'
+  | 'acquire'
   | 'execute'
+  | 'cleanup'
   | 'render'
   | 'write'
   | 'external';
 
 /**
- * Context supplied to terminal error policy callbacks.
- *
- * Prepared command data is guaranteed for command execution and terminal
- * output phases. Errors outside terminal app operations may provide either
- * arguments, prepared command data, or neither.
+ * Context for the error policy. After preparation, the context includes the prepared command. Help
+ * and version requests skip command preparation and identify the shortcut by name.
  */
 export type TerminalErrorContext<TPrepared> =
   | {
@@ -76,7 +69,12 @@ export type TerminalErrorContext<TPrepared> =
     args: readonly string[];
   }
   | {
-    phase: 'execute' | 'render' | 'write';
+    phase: 'render' | 'write';
+    shortcut: 'help' | 'version';
+    args: readonly string[];
+  }
+  | {
+    phase: 'acquire' | 'execute' | 'render' | 'write' | 'cleanup';
     prepared: TPrepared;
     args?: readonly string[];
   }
@@ -86,52 +84,32 @@ export type TerminalErrorContext<TPrepared> =
     prepared?: TPrepared;
   };
 
-/** Caller-owned terminal error rendering and process exit-code policy. */
+/** The application defines how to render diagnostics and choose exit codes. */
 export type TerminalErrorPolicy<TPrepared> = {
-  renderError?(
-    error: unknown,
-    context: TerminalErrorContext<TPrepared>
-  ): string;
-  resolveExitCode?(
-    error: unknown,
-    context: TerminalErrorContext<TPrepared>
-  ): number;
+  /** Returns a complete diagnostic message, including any required newlines. */
+  renderError?(error: unknown, context: TerminalErrorContext<TPrepared>): string;
+  /** Chooses an exit code based on the original error and the phase that failed. */
+  resolveExitCode?(error: unknown, context: TerminalErrorContext<TPrepared>): number;
 };
 
-// Method syntax keeps callbacks bivariant: terminal composition erases command
-// shapes but must still accept handlers with their concrete inferred inputs.
-type BivariantCallback<TInput, TOutput> = {
-  bivarianceHack(input: TInput): TOutput;
-}['bivarianceHack'];
+type TerminalCommandDefinition = DefinedCommand<
+  OptionsSchema,
+  unknown,
+  TerminalCommandOutput | void | Promise<TerminalCommandOutput | void>
+>;
 
-type TerminalCommandDefinition = {
-  path: CommandPath;
-  aliases?: readonly CommandPath[];
-  options: OptionsSchema;
-  metadata?: unknown;
-  allowExtraPositionals?: boolean;
-  prepare?: BivariantCallback<
-    PreparedCommandInput,
-    unknown | Promise<unknown>
-  >;
-  handle: BivariantCallback<
-    TerminalCommandInput,
-    unknown | Promise<unknown>
-  >;
-};
+/** Acquires resources after preparation and registers cleanup through the scope. */
+type ContextFactory<T extends readonly TerminalCommandDefinition[]> = (
+  prepared: PreparedCommand<T[number]>,
+  scope: ResourceScope
+) => SharedCommandContext<T[number]> | Promise<SharedCommandContext<T[number]>>;
 
-type PreparedCommandInput = {
-  options: Record<string, unknown>;
-  provided: Record<string, boolean>;
-  positionals: string[];
-};
+type ContextOptions<T extends readonly TerminalCommandDefinition[]> =
+  undefined extends SharedCommandContext<T[number]>
+    ? { createContext?: ContextFactory<T> }
+    : { createContext: ContextFactory<T> };
 
-type TerminalCommandInput = PreparedCommandInput & {
-  context: unknown;
-  payload?: unknown;
-};
-
-// Empty registries can report errors for commands loaded elsewhere.
+// An empty registry can report errors for commands loaded elsewhere.
 type TerminalErrorPreparedCommand<
   TCommands extends readonly TerminalCommandDefinition[]
 > = [TCommands[number]] extends [never]
@@ -139,85 +117,67 @@ type TerminalErrorPreparedCommand<
   : PreparedCommand<TCommands[number]>;
 
 /**
- * Terminal app dependencies and optional output, format, and error policies.
- * The registry determines command types; empty registries support bootstrap
- * output and error reporting with caller-provided prepared data typed as unknown.
+ * Terminal dependencies and output policies. The registry determines the command types. With an
+ * empty registry, the error policy receives external command data as unknown.
  */
 export type TerminalAppOptions<
   TCommands extends readonly TerminalCommandDefinition[]
-> = {
+> = ContextOptions<TCommands> & {
   commands: Commands<TCommands>;
-  /** Custom presentation facade. */
+  /** Enables help and version flags that bypass the command's prepare hook. */
+  shortcuts?: TerminalShortcuts<TCommands[number]>;
+  /** Renders the view returned by the handler as text. */
   presentation?: Presentation;
-  /** Custom output facade. */
+  /** Sends results and diagnostics to separate channels. */
   output?: Output;
-  /** Custom terminal error rendering and exit-code policy. */
+  /** Controls error reporting and exit codes. */
   errorPolicy?: TerminalErrorPolicy<TerminalErrorPreparedCommand<TCommands>>;
-  /** Resolves output format. */
-  resolveFormat?(
-    prepared: PreparedCommand<TCommands[number]>
-  ): PresentationFormat | undefined;
+  /** Selects an output format based on the prepared command. */
+  resolveFormat?(prepared: PreparedCommand<TCommands[number]>): PresentationFormat | undefined;
 };
 
 /**
- * Typed command lifecycle with presentation, output, and shared error reporting.
- * Execution stays bound to registered commands; empty registries can report
- * errors with caller-provided prepared data.
+ * The terminal app freezes its public interface at construction. It can run only commands from its
+ * own registry. An app with an empty registry can still report external errors.
  */
 export type TerminalApp<
   TCommands extends readonly TerminalCommandDefinition[]
 > = {
-  commands: Commands<TCommands>;
-  presentation: Presentation;
-  output: Output;
-  /** Renders an error to stderr and returns its process-style exit code. */
-  reportError(
+  readonly commands: Commands<TCommands>;
+  readonly presentation: Presentation;
+  readonly output: Output;
+  /** Writes to stderr and returns the exit code. Write failures propagate to the caller. */
+  readonly reportError: (
     error: unknown,
     context?: TerminalErrorContext<TerminalErrorPreparedCommand<TCommands>>
-  ): Promise<number>;
-  /** No application context required. */
-  prepare(
-    args: readonly string[],
-    options?: CommandResolutionOptions
-  ): Promise<PreparedCommand<TCommands[number]>>;
-  /** Runs an already prepared command through terminal rendering and output. */
-  runPrepared<TPrepared extends PreparedCommand<TCommands[number]>>(
-    prepared: TPrepared,
-    context: CommandContext<TPrepared['command']>
-  ): Promise<number>;
+  ) => Promise<number>;
+  /** Prepares the command without acquiring resources. Use run for help and version flags. */
+  readonly prepare: (args: readonly string[]) => Promise<PreparedCommand<TCommands[number]>>;
   /**
-   * Renders and writes already obtained terminal output.
-   *
-   * String output is written exactly as provided; add a trailing newline in the
-   * command result when line output is desired. Rejects with the original error
-   * without invoking terminal error policy.
+   * Creates context and awaits output or service completion before releasing resources.
    */
-  writePreparedOutput(
+  readonly runPrepared: (prepared: PreparedCommand<TCommands[number]>) => Promise<number>;
+  /**
+   * Writes an existing result without adding newlines to strings. On failure, the promise rejects
+   * with the original error without invoking the error policy.
+   */
+  readonly writePreparedOutput: (
     prepared: PreparedCommand<TCommands[number]>,
     output: TerminalCommandOutput
-  ): Promise<void>;
+  ) => Promise<void>;
   /**
-   * Renders and writes output, returning failures without invoking error policy.
-   * Keep resources open until completion; stream failures have the write phase.
+   * Returns the original error and phase on failure without invoking the error policy. Keep
+   * resources open until output completes. Stream read failures belong to the write phase.
    */
-  tryWritePreparedOutput(
+  readonly tryWritePreparedOutput: (
     prepared: PreparedCommand<TCommands[number]>,
     output: TerminalCommandOutput
-  ): Promise<TerminalOutputAttempt>;
-  /** Returns a process-style exit code. */
-  run(
-    args: readonly string[],
-    context: CommandContext<TCommands[number]>,
-    options?: CommandResolutionOptions
-  ): Promise<number>;
+  ) => Promise<TerminalOutputAttempt>;
+  /** Handles a shortcut, command or service through completion and cleanup. */
+  readonly run: (args: readonly string[]) => Promise<number>;
 };
 
-/**
- * Converts terminal-supported command output to text or a text stream.
- *
- * This keeps the terminal boundary explicit: application objects must be
- * mapped to text or presentation views before they reach stdout.
- */
+/** After rendering, the writer receives a string, an async iterable of strings or no output. */
 type RenderedTerminalOutput =
   | string
   | AsyncIterable<string>
@@ -226,12 +186,8 @@ type RenderedTerminalOutput =
 const successExitCode = 0;
 const errorExitCode = 1;
 
-/**
- * Checks the terminal output shape; stream chunks are validated during writing.
- */
-export function isTerminalCommandOutput(
-  value: unknown
-): value is TerminalCommandOutput {
+/** Checks the output shape. The writer checks each item in an async stream as it arrives. */
+export function isTerminalCommandOutput(value: unknown): value is TerminalCommandOutput {
   return value === undefined
     || typeof value === 'string'
     || isAsyncIterable(value)
@@ -239,15 +195,10 @@ export function isTerminalCommandOutput(
 }
 
 /**
- * Composes command mechanics, presentation rendering, and output delivery into
- * a terminal application boundary.
+ * Binds terminal dependencies at construction. Context services remain available until output
+ * completes. The terminal reports command errors after releasing resources.
  *
- * Command handlers keep ownership of application work; this facade only
- * prepares commands, renders supported terminal results, and writes output.
- *
- * An empty command registry is supported for bootstrap-only presentation,
- * output, and error reporting. Its error policy receives caller-provided
- * prepared command data as unknown. It does not provide resolvable commands.
+ * An empty registry supports startup diagnostics and contains no executable commands.
  */
 export function createTerminalApp<
   const TCommands extends readonly TerminalCommandDefinition[]
@@ -256,27 +207,32 @@ export function createTerminalApp<
 ): TerminalApp<TCommands> {
   type TPrepared = PreparedCommand<TCommands[number]>;
 
+  const { commands, createContext, errorPolicy } = options;
+  const shortcuts = { ...options.shortcuts };
+  const schema = shortcutOptions(commands.definitions, shortcuts);
   const presentation = options.presentation ?? createPresentation();
   const output = options.output ?? createOutput();
   const resolveFormat = options.resolveFormat ?? resolvePreparedFormat;
 
+  /** Waits for the diagnostic write to finish before requesting the exit code. */
   async function reportError(
     error: unknown,
     context: TerminalErrorContext<TerminalErrorPreparedCommand<TCommands>> = {
       phase: 'external'
     }
   ): Promise<number> {
-    const renderedError = options.errorPolicy?.renderError === undefined
+    const renderedError = errorPolicy?.renderError === undefined
       ? renderTerminalError(error)
-      : options.errorPolicy.renderError(error, context);
+      : errorPolicy.renderError(error, context);
 
     await output.error(renderedError);
 
-    return options.errorPolicy?.resolveExitCode === undefined
+    return errorPolicy?.resolveExitCode === undefined
       ? resolveTerminalExitCode()
-      : options.errorPolicy.resolveExitCode(error, context);
+      : errorPolicy.resolveExitCode(error, context);
   }
 
+  /** Propagates the original exception to the caller without invoking the error policy again. */
   async function writePreparedOutput(
     prepared: TPrepared,
     terminalOutput: TerminalCommandOutput
@@ -288,6 +244,9 @@ export function createTerminalApp<
     }
   }
 
+  /**
+   * Distinguishes rendering failures from write failures so either can be reported after cleanup.
+   */
   async function tryWritePreparedOutput(
     prepared: TPrepared,
     terminalOutput: unknown
@@ -295,6 +254,7 @@ export function createTerminalApp<
     let renderedOutput: RenderedTerminalOutput;
 
     try {
+      assertPreparedCommand(commands.registry, prepared);
       renderedOutput = renderTerminalOutput(
         terminalOutput,
         resolveFormat(prepared),
@@ -315,73 +275,97 @@ export function createTerminalApp<
     }
   }
 
-  async function runPrepared<TSelected extends TPrepared>(
-    prepared: TSelected,
-    context: CommandContext<TSelected['command']>
-  ): Promise<number> {
-    return runPreparedTerminalCommand(prepared, context);
-  }
+  /**
+   * Checks registry ownership before calling the context factory. Reports failure to the
+   * application only after cleanup completes.
+   */
+  async function runPrepared(prepared: TPrepared, args?: readonly string[]): Promise<number> {
+    const outcome = await executePreparedCommand(commands.registry, prepared, {
+      acquire: (scope) => createContext?.(prepared, scope),
+      deliver: (result) => tryWritePreparedOutput(prepared, result)
+    });
 
-  async function runPreparedTerminalCommand(
-    prepared: TPrepared,
-    context: CommandContext<TCommands[number]>,
-    sourceArgs?: readonly string[]
-  ): Promise<number> {
-    let result: unknown;
-
-    try {
-      result = await options.commands.run(prepared, context);
-    }
-    catch (error) {
-      return reportError(error, createPreparedErrorContext(
-        'execute',
-        prepared,
-        sourceArgs
-      ));
-    }
-
-    const attempt = await tryWritePreparedOutput(prepared, result);
-
-    if (attempt.ok) {
+    if (outcome.ok) {
       return successExitCode;
     }
 
-    return reportError(attempt.error, createPreparedErrorContext(
-      attempt.phase,
-      prepared,
-      sourceArgs
-    ));
+    return reportError(outcome.error, createPreparedErrorContext(outcome.phase, prepared, args));
   }
 
-  return {
-    commands: options.commands,
+  /**
+   * Writes shortcut text without creating a context. Failures preserve the shortcut name and phase.
+   */
+  async function runShortcut(shortcut: Shortcut, args: readonly string[]): Promise<number> {
+    let phase: 'render' | 'write' = 'render';
+
+    try {
+      const text = await shortcut.render();
+
+      if (typeof text !== 'string') {
+        throw new TypeError('Expected shortcut text');
+      }
+
+      phase = 'write';
+      await output.write(text);
+
+      return successExitCode;
+    }
+    catch (error) {
+      return reportError(error, { phase, shortcut: shortcut.name, args });
+    }
+  }
+
+  /** Parses arguments once and handles shortcut selection before preparing the command payload. */
+  async function prepareInput(args: readonly string[]) {
+    const invocation = parseInvocation(commands.registry, args, schema);
+    const shortcut = selectShortcut(invocation, schema, shortcuts);
+
+    if (shortcut) {
+      return { shortcut };
+    }
+
+    return { prepared: await prepareInvocation(commands.registry, invocation) };
+  }
+
+  const app: TerminalApp<TCommands> = {
+    commands,
     presentation,
     output,
     reportError,
-    prepare(args, commandOptions) {
-      return options.commands.prepare(args, commandOptions);
+    /** Rejects help and version requests because they produce no command to run later. */
+    async prepare(args) {
+      const input = await prepareInput(args);
+
+      if (input.shortcut) {
+        throw new CliUsageError('Terminal shortcuts must be dispatched by app.run()');
+      }
+
+      return input.prepared;
     },
     runPrepared,
     writePreparedOutput,
     tryWritePreparedOutput,
-    async run(args, context, commandOptions) {
-      let prepared: TPrepared;
+    /** Sends preparation failures to the application's error policy before resource acquisition. */
+    async run(args) {
+      let input: Awaited<ReturnType<typeof prepareInput>>;
 
       try {
-        prepared = await options.commands.prepare(args, commandOptions);
+        input = await prepareInput(args);
       }
       catch (error) {
-        return reportError(error, {
-          phase: 'prepare',
-          args
-        });
+        return reportError(error, { phase: 'prepare', args });
       }
 
-      return runPreparedTerminalCommand(prepared, context, args);
+      return input.shortcut
+        ? runShortcut(input.shortcut, args)
+        : runPrepared(input.prepared, args);
     }
   };
+
+  return Object.freeze(app);
 }
 
+/** Separates text and streams from results that require rendering. */
 function renderTerminalOutput(
   result: unknown,
   format: PresentationFormat | undefined,
@@ -402,11 +386,8 @@ function renderTerminalOutput(
   return presentation.render(result, format);
 }
 
-/** Writes already rendered terminal text while preserving stream backpressure. */
-async function writeTerminalOutput(
-  result: RenderedTerminalOutput,
-  output: Output
-): Promise<void> {
+/** Waits for each write to complete before reading the next chunk. */
+async function writeTerminalOutput(result: RenderedTerminalOutput, output: Output): Promise<void> {
   if (result === undefined) {
     return;
   }
@@ -426,8 +407,9 @@ async function writeTerminalOutput(
   }
 }
 
+/** Includes arguments only when execution started from the original command line. */
 function createPreparedErrorContext<TPrepared>(
-  phase: 'execute' | 'render' | 'write',
+  phase: 'acquire' | 'execute' | 'render' | 'write' | 'cleanup',
   prepared: TPrepared,
   args: readonly string[] | undefined
 ): TerminalErrorContext<TPrepared> {
@@ -445,9 +427,7 @@ function createPreparedErrorContext<TPrepared>(
   };
 }
 
-/**
- * Keeps the default format convention local to terminal composition.
- */
+/** Uses the format option when the application supplies no custom format resolver. */
 function resolvePreparedFormat(
   prepared: PreparedCommand<TerminalCommandDefinition>
 ): PresentationFormat | undefined {
@@ -457,10 +437,7 @@ function resolvePreparedFormat(
   return isPresentationFormat(format) ? format : undefined;
 }
 
-/**
- * Converts thrown values to terminal error text without changing the error
- * contract exposed to command handlers.
- */
+/** Renders the error for stderr and preserves the original value for exit code selection. */
 function renderTerminalError(error: unknown): string {
   if (error instanceof Error) {
     return `${error.message}\n`;
@@ -469,10 +446,12 @@ function renderTerminalError(error: unknown): string {
   return `${String(error)}\n`;
 }
 
+/** Returns the default failure code when the application supplies no exit code policy. */
 function resolveTerminalExitCode(): number {
   return errorExitCode;
 }
 
+/** Checks for an async iterator without reading the first item. */
 function isAsyncIterable(value: unknown): value is AsyncIterable<string> {
   if (
     (typeof value !== 'object' || value === null)

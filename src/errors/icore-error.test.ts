@@ -3,11 +3,7 @@ import { describe, test } from 'node:test';
 import { IcoreError, isIcoreError, type IcoreErrorDetails } from './icore-error';
 
 class ForeignBrandedIcoreError extends Error {
-  constructor(
-    readonly code: unknown,
-    readonly category: unknown,
-    readonly details: unknown
-  ) {
+  constructor(readonly code: unknown, readonly category: unknown, readonly details: unknown) {
     super('Foreign icore error');
 
     this.name = 'IcoreError';
@@ -22,24 +18,31 @@ class ForeignBrandedIcoreError extends Error {
 }
 
 describe('IcoreError', () => {
-  function assertStaticDetailsContract(): void {
-    // @ts-expect-error Strong details contracts require the third argument.
+  function assertStaticDetailsContract(code: 'DUPLICATE_COMMAND' | 'UNKNOWN_COMMAND'): void {
+    // @ts-expect-error Narrow the error code to a single variant first.
+    new IcoreError(code, 'Bad command', { command: 'jobs' });
+
+    const exact = new IcoreError('DUPLICATE_COMMAND', 'duplicate', { command: 'jobs' });
+    const literal: 'DUPLICATE_COMMAND' = exact.code;
+    void literal;
+
+    // @ts-expect-error The third argument must supply error details.
     new IcoreError('DUPLICATE_COMMAND', 'duplicate command');
 
     new IcoreError('DUPLICATE_COMMAND', 'duplicate command', {
-      // @ts-expect-error Details must match the selected error code.
+      // @ts-expect-error The fields must match the selected code.
       argument: '--format',
       option: 'format'
     });
 
-    // @ts-expect-error Path mismatches always identify the expected path.
+    // @ts-expect-error A path mismatch requires the expected path.
     const details: IcoreErrorDetails<'UNKNOWN_COMMAND'> = {
       reason: 'path-mismatch',
       command: 'users',
       positionals: ['unknown']
     };
 
-    // @ts-expect-error Required arguments must identify their semantic variant.
+    // @ts-expect-error A missing argument must be identified as an option or a positional.
     const requiredDetails: IcoreErrorDetails<'EXPECTED_REQUIRED_ARGUMENT'> = {
       argument: '--token',
       option: 'token'
@@ -50,6 +53,12 @@ describe('IcoreError', () => {
   }
 
   void assertStaticDetailsContract;
+
+  test('validates constructor arguments from untyped callers', () => {
+    assert.throws(() => Reflect.construct(IcoreError, [
+      'UNKNOWN_COMMAND', 'Bad command', { command: 'jobs' }
+    ]), TypeError);
+  });
 
   describe('.is', () => {
     test('narrows compatible errors to an exact code', () => {
@@ -185,7 +194,7 @@ describe('isIcoreError', () => {
   test('preserves code and details correlation for any error', () => {
     const error: unknown = new IcoreError(
       'UNEXPECTED_ARGUMENT',
-      "Unexpected argument '--unknown'",
+      'Unexpected argument \'--unknown\'',
       {
         reason: 'unknown-option',
         argument: '--unknown',
@@ -257,5 +266,36 @@ describe('isIcoreError', () => {
     assert.equal(isIcoreError(malformedDetails), false);
     assert.equal(isIcoreError(wrongCategory), false);
     assert.equal(isIcoreError(unknownCode), false);
+  });
+
+  test('checks every code and nested discriminators before narrowing', () => {
+    const identity = { option: 'limit', argument: '--limit' };
+    const unknown = { command: 'jobs', reason: 'unresolved', positionals: ['jobs'] };
+
+    for (const [code, details] of [
+      ['UNKNOWN_COMMAND', { command: 'jobs' }],
+      ['UNKNOWN_COMMAND', { ...unknown, positionals: [42] }],
+      ['UNKNOWN_COMMAND', { ...unknown, positionals: Array(1) }],
+      ['UNKNOWN_COMMAND', { ...unknown, reason: 'path-mismatch' }],
+      ['UNEXPECTED_ARGUMENT', { reason: 'unknown-option', argument: '--x' }],
+      ['DUPLICATE_ARGUMENT', { argument: '--x' }],
+      ['EXPECTED_REQUIRED_ARGUMENT', { ...identity, reason: 'positional' }],
+      ['INVALID_OPTION_TYPE', { ...identity, expected: 'maximum', value: 0 }],
+      ['INVALID_OPTION_TYPE', { ...identity, expected: 'boolean', value: 0 }],
+      ['INVALID_OPTION_CHOICE', { ...identity, choices: [false], value: 0 }],
+      ['UNEXPECTED_POSITIONAL', { ...unknown, positional: 'a', matchedPath: [null] }]
+    ] as const) {
+      assert.equal(IcoreError.is(new ForeignBrandedIcoreError(code, 'usage', details)), false);
+    }
+
+    for (const [code, details] of [
+      ['INVALID_OPTION_ALIAS', identity],
+      ['DUPLICATE_ALIAS', { argument: '-v', alias: 1 }],
+      ['INVALID_OPTION_DEFAULT', { ...identity, expected: 'choice', value: 1 }],
+      ['INVALID_OPTION_DEFAULT', { ...identity, expected: 'integer', value: '1' }],
+      ['DUPLICATE_COMMAND', { command: null }]
+    ] as const) {
+      assert.equal(IcoreError.is(new ForeignBrandedIcoreError(code, 'definition', details)), false);
+    }
   });
 });

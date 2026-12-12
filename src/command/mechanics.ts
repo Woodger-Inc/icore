@@ -1,514 +1,256 @@
 /**
- * The command mechanics module resolves command paths and runs typed command
- * handlers after argv and option validation.
+ * The registry selects the longest matching path before parsing options. If validation fails, the
+ * error stays with that command and the search stops.
  *
- * Allowed here:
- * - defining command and registry contracts;
- * - resolving the most specific command path match;
- * - passing parsed options, provided metadata, positionals, and context to handlers;
- *
- * This file must not contain raw token parsing, option schema validation,
- * domain behavior, SDK calls, or output formatting.
+ * This module validates input, binds each prepared invocation to its registry and passes it to the
+ * handler. The lifecycle module coordinates resource cleanup and output delivery.
  */
 
-import { parseArgv, parseArgvForCommandResolution, type ParsedArgv } from '../argv/parser';
-import { IcoreError, isIcoreError, type AnyIcoreError } from '../errors/icore-error';
+import { isShortcutToken, parseArgv, validateAliases } from '../argv/parser';
+import { IcoreError } from '../errors/icore-error';
 import { parseOptionsDetailed } from '../options/parser';
-import type {
-  InferOptions,
-  InferProvidedOptions,
-  OptionsSchema,
-  RawOptionValue
-} from '../options/schema';
+import type { OptionsSchema, RawOptionValue } from '../options/schema';
+import {
+  commandHooks,
+  createDescriptor,
+  defineCommand,
+  type BoundDefinition,
+  type BoundDefineCommand,
+  type CommandAcceptedPath,
+  type CommandName,
+  type CommandPath,
+  type CommandPayload,
+  type CommandResult,
+  type CommandTypeBindings,
+  type DefinedCommand,
+  type PreparedCommandInput,
+  type SharedCommandContext
+} from './definition';
+import { runWithResources, type ExecutionHost, type Outcome } from './lifecycle';
 
-/** Non-empty command path accepted by command resolution. */
-export type CommandPath = readonly [string, ...string[]];
+export {
+  defineCommand,
+  type CommandAcceptedPath,
+  type CommandContext,
+  type CommandBehavior,
+  type CommandDefinition,
+  type CommandSpec,
+  type CommandInput,
+  type CommandName,
+  type CommandPath,
+  type CommandPayload,
+  type CommandResult,
+  type CommandTypeBindings,
+  type DefinedCommand,
+  type PreparedCommandInput,
+  type SharedCommandContext
+} from './definition';
 
-/**
- * Input produced after command path and option validation, before command
- * context is attached.
- */
-export type PreparedCommandInput<TSchema extends OptionsSchema> = {
-  /** Parsed option values. */
-  options: InferOptions<TSchema>;
-  /** Explicit option presence metadata. */
-  provided: InferProvidedOptions<TSchema>;
-  /** Positionals after the command path. */
-  positionals: string[];
+declare const registryBrand: unique symbol;
+declare class PreparationIdentity {
+  private readonly prepared: void;
+}
+
+/** Registered commands and their canonical names in registration order. */
+export type CommandRegistry<T extends readonly DefinedCommand[]> = {
+  readonly [registryBrand]: true;
+  readonly commands: Readonly<T>;
+  readonly commandNames: readonly CommandName<T[number]>[];
 };
 
-/**
- * Input passed to a command handler after command path and option validation.
- */
-export type CommandInput<
-  TSchema extends OptionsSchema,
-  TContext,
-  TPayload = void
-> = PreparedCommandInput<TSchema> & {
-  /** Application command context. */
-  context: TContext;
-} & (
-  [TPayload] extends [void]
-    ? {
-      /** Optional prepared payload. */
-      payload?: TPayload;
-    }
-    : {
-      /** Prepared payload. */
-      payload: TPayload;
-    }
-);
-
-/**
- * Declarative command contract.
- *
- * `icore` owns command mechanics. The handler remains responsible for
- * application-specific work such as API calls, request building, and output
- * formatting.
- */
-export type CommandDefinition<
-  TSchema extends OptionsSchema,
-  TContext,
-  TResult,
-  TPath extends CommandPath = CommandPath,
-  TMetadata = unknown,
-  TPayload = void,
-  TAliases extends readonly CommandPath[] = readonly CommandPath[]
-> = {
-  /** Preferred command path segments. */
-  path: TPath;
-  /** Alternative command paths resolving to this command. */
-  aliases?: TAliases;
-  /** Command option schema. */
-  options: TSchema;
-  /** Caller-owned static metadata. */
-  metadata?: TMetadata;
-  /** Allows extra positionals. */
-  allowExtraPositionals?: boolean;
-  /** Prepares payload before command context is attached. */
-  prepare?(input: PreparedCommandInput<TSchema>): TPayload | Promise<TPayload>;
-  /** Runs application command behavior. */
-  handle(input: CommandInput<TSchema, TContext, TPayload>): TResult | Promise<TResult>;
+/** The selected command, the path used to invoke it and the remaining positional arguments. */
+export type ResolvedCommand<C extends DefinedCommand> = {
+  readonly name: CommandName<C>;
+  readonly path: C['path'];
+  readonly matchedPath: CommandAcceptedPath<C>;
+  readonly command: C;
+  readonly positionals: readonly string[];
 };
 
-type AnyCommandInput = PreparedCommandInput<OptionsSchema> & {
-  context: unknown;
-  payload?: unknown;
-};
+/** A validated invocation. Only the registry that prepared it can run it. */
+export type PreparedRoute<C extends DefinedCommand> =
+  PreparationIdentity & ResolvedCommand<C> & PreparedCommandInput<C['options']> & {
+    readonly payload: CommandPayload<C>;
+    readonly metadata: C['metadata'];
+  };
 
-type AnyCommandDefinition = {
-  path: CommandPath;
-  aliases?: readonly CommandPath[];
-  options: OptionsSchema;
-  metadata?: unknown;
-  allowExtraPositionals?: boolean;
-  prepare?(input: PreparedCommandInput<OptionsSchema>): unknown | Promise<unknown>;
-  handle(input: AnyCommandInput): unknown | Promise<unknown>;
-};
-
-type CommandPathName<TPath extends readonly string[]> =
-  number extends TPath['length']
-    ? string
-    : TPath extends readonly [infer THead extends string]
-      ? THead
-      : TPath extends readonly [
-        infer THead extends string,
-        ...infer TRest extends readonly string[]
-      ]
-        ? `${THead} ${CommandPathName<TRest>}`
-        : never;
-
-type CommandDefinitionParts<TCommand extends AnyCommandDefinition> =
-  TCommand extends CommandDefinition<
-    infer TSchema,
-    infer TContext,
-    infer TResult,
-    infer TPath,
-    infer TMetadata,
-    infer TPayload,
-    infer TAliases
-  >
-    ? {
-      schema: TSchema;
-      context: TContext;
-      result: TResult;
-      path: TPath;
-      metadata: TMetadata;
-      payload: TPayload;
-      aliases: TAliases;
-    }
-    : {
-      schema: TCommand['options'];
-      context: unknown;
-      result: unknown;
-      path: TCommand['path'];
-      metadata: TCommand['metadata'];
-      payload: unknown;
-      aliases: NonNullable<TCommand['aliases']>;
-    };
+/** Preserves the link between each command path and its schema, payload and context. */
+export type PreparedCommand<C extends DefinedCommand> =
+  C extends DefinedCommand ? PreparedRoute<C> : never;
 
 /**
- * Infers the command context type required by a command.
+ * Operations bound to one registry. Callers that run commands directly manage context and output.
  */
-export type CommandContext<TCommand extends AnyCommandDefinition> =
-  CommandDefinitionParts<TCommand>['context'];
-
-/**
- * Infers the awaited command handler result type.
- */
-export type CommandResult<TCommand extends AnyCommandDefinition> =
-  Awaited<CommandDefinitionParts<TCommand>['result']>;
-
-type CommandSchema<TCommand extends AnyCommandDefinition> =
-  CommandDefinitionParts<TCommand>['schema'];
-
-/**
- * Infers the payload type produced by a command prepare hook.
- */
-export type CommandPayload<TCommand extends AnyCommandDefinition> =
-  CommandDefinitionParts<TCommand>['payload'];
-
-/**
- * Infers the public command name from a command path.
- */
-export type CommandName<TCommand extends AnyCommandDefinition> =
-  CommandPathName<TCommand['path']>;
-
-/**
- * Infers every canonical or alias path accepted for a command.
- */
-export type CommandAcceptedPath<TCommand extends AnyCommandDefinition> =
-  TCommand extends AnyCommandDefinition
-    ? TCommand['path'] | CommandDefinitionParts<TCommand>['aliases'][number]
-    : never;
-
-/**
- * Declarative command registry used to resolve command paths.
- */
-export type CommandRegistry<TCommands extends readonly AnyCommandDefinition[]> = {
-  /** Registered command definitions. */
-  commands: TCommands;
-  /** Derived canonical command names. */
-  commandNames: readonly CommandName<TCommands[number]>[];
-};
-
-/**
- * High-level command mechanics facade for terminal applications.
- */
-export type Commands<TCommands extends readonly AnyCommandDefinition[]> = {
-  /** Original command definitions. */
-  definitions: TCommands;
-  /** Canonical public command names. */
-  names: readonly CommandName<TCommands[number]>[];
-  /** Lower-level command registry. */
-  registry: CommandRegistry<TCommands>;
-  /** Resolves from positionals. */
-  resolve(positionals: readonly string[]): ResolvedCommand<TCommands[number]>;
-  /** Resolves from raw argv. */
-  resolveFromArgs(args: readonly string[]): ResolvedCommand<TCommands[number]>;
-  /** Prepares without command context. */
-  prepare(
+export type Commands<T extends readonly DefinedCommand[]> = {
+  readonly definitions: Readonly<T>;
+  readonly names: readonly CommandName<T[number]>[];
+  readonly registry: CommandRegistry<T>;
+  /** Finds a command in previously parsed positional arguments. */
+  readonly resolve: (positionals: readonly string[]) => ResolvedCommand<T[number]>;
+  /** Selects a path and parses options using its schema without calling prepare. */
+  readonly resolveFromArgs: (args: readonly string[]) => ResolvedCommand<T[number]>;
+  /** Validates arguments and prepares the payload before context creation. */
+  readonly prepare: (args: readonly string[]) => Promise<PreparedCommand<T[number]>>;
+  /** Accepts only the original invocation prepared by this registry. */
+  readonly run: <P extends PreparedCommand<T[number]>>(
+    prepared: P,
+    context: NoInfer<SharedCommandContext<P['command']>>
+  ) => Promise<CommandResult<P['command']>>;
+  /** Requires a shared context because the handler is still unknown. */
+  readonly runFromArgs: (
     args: readonly string[],
-    options?: CommandResolutionOptions
-  ): Promise<PreparedCommand<TCommands[number]>>;
-  /** Runs a prepared command. */
-  run<TPrepared extends PreparedCommand<TCommands[number]>>(
-    prepared: TPrepared,
-    context: CommandContext<TPrepared['command']>
-  ): Promise<CommandResult<TPrepared['command']>>;
-  /** Resolves, prepares, and runs. */
-  runFromArgs(
-    args: readonly string[],
-    context: CommandContext<TCommands[number]>,
-    options?: CommandResolutionOptions
-  ): Promise<CommandResult<TCommands[number]>>;
+    context: SharedCommandContext<T[number]>
+  ) => Promise<CommandResult<T[number]>>;
 };
 
-/**
- * Semantic facade for command mechanics.
- */
+/** Defines, registers and runs commands with independent types. */
 export type Command = {
   define: typeof defineCommand;
   registry: typeof createCommands;
   run: typeof runCommand;
 };
 
-/**
- * Application-level command types fixed by a bound command builder.
- */
-export type CommandTypeBindings = {
-  /** Command context shared by the application's commands. */
-  context: unknown;
-  /** Result type accepted from application command handlers. */
-  result: unknown;
-  /** Static metadata shared by the application's command definitions. */
-  metadata: unknown;
-  /** Makes metadata mandatory for definitions created by this builder. */
-  metadataRequired?: boolean;
+/** A builder that shares application types across commands and accepts only its own descriptors. */
+export type BoundCommand<T extends CommandTypeBindings> = {
+  define: BoundDefineCommand<T>;
+  /** Checks that the builder created every command before creating the registry. */
+  registry<const D extends readonly BoundDefinition<T>[]>(definitions: D): Commands<D>;
+  /** Checks command ownership even when running without explicit registration. */
+  run<C extends BoundDefinition<T>>(
+    command: C,
+    args: readonly string[],
+    context: T['context']
+  ): Promise<CommandResult<C>>;
 };
 
-type BoundCommandMetadata<
-  TMetadata,
-  TRequired extends boolean
-> = TRequired extends true
-  ? {
-    metadata: TMetadata;
+type CommandRoute<C extends DefinedCommand> = {
+  command: C;
+  matchedPath: CommandAcceptedPath<C>;
+};
+
+const commandRoutesByRegistry = new WeakMap<object, readonly CommandRoute<DefinedCommand>[]>();
+const preparedOwners = new WeakMap<object, object>();
+const requiresMetadata = new WeakSet<DefinedCommand>();
+
+/**
+ * Checks descriptors, short aliases and path uniqueness. Later changes to the input list leave the
+ * set of registered commands unchanged.
+ */
+export function defineCommandRegistry<const T extends readonly DefinedCommand[]>(
+  commands: T
+): CommandRegistry<T> {
+  for (const command of commands) {
+    commandHooks(command);
+    validateAliases(command.options);
   }
-  : {
-    metadata?: TMetadata;
-  };
 
-type BoundCommandDefinition<
-  TSchema extends OptionsSchema,
-  TContext,
-  TResult,
-  TPath extends CommandPath,
-  TMetadata,
-  TPayload,
-  TAliases extends readonly CommandPath[],
-  TMetadataRequired extends boolean
-> = Omit<
-  CommandDefinition<
-    TSchema,
-    TContext,
-    TResult,
-    TPath,
-    TMetadata,
-    TPayload,
-    TAliases
-  >,
-  'metadata'
-> & BoundCommandMetadata<TMetadata, TMetadataRequired>;
+  const registry = Object.freeze({
+    commands: Object.freeze([...commands]),
+    commandNames: Object.freeze(commands.map((command) => commandPathToName(command.path)))
+  }) as unknown as CommandRegistry<T>;
 
-type BoundDefineCommand<TBindings extends CommandTypeBindings> = <
-  const TSchema extends OptionsSchema,
-  const TPath extends CommandPath,
-  TResult extends TBindings['result'],
-  TPayload = void,
-  const TAliases extends readonly CommandPath[] = readonly []
->(
-  command: BoundCommandDefinition<
-    TSchema,
-    TBindings['context'],
-    TResult,
-    TPath,
-    TBindings['metadata'],
-    TPayload,
-    TAliases,
-    TBindings['metadataRequired'] extends true ? true : false
-  >
-) => BoundCommandDefinition<
-  TSchema,
-  TBindings['context'],
-  TResult,
-  TPath,
-  TBindings['metadata'],
-  TPayload,
-  TAliases,
-  TBindings['metadataRequired'] extends true ? true : false
->;
-
-/**
- * Command mechanics facade with application-level command types fixed once.
- */
-export type BoundCommand<TBindings extends CommandTypeBindings> =
-  Omit<Command, 'define'> & {
-    define: BoundDefineCommand<TBindings>;
-  };
-
-/**
- * Options for command resolution from raw CLI arguments.
- */
-export type CommandResolutionOptions = {
-  /** Rejects options before command path. */
-  strict?: boolean;
-};
-
-type CommandRoute<TCommand extends AnyCommandDefinition> = {
-  command: TCommand;
-  matchedPath: CommandAcceptedPath<TCommand>;
-};
-
-type AnyCommandRoute = {
-  command: AnyCommandDefinition;
-  matchedPath: CommandPath;
-};
-
-type ParsedCommandArgs = ReturnType<typeof parseArgvForCommandResolution> | AnyIcoreError;
-
-type ResolvedCommandArgs<TCommand extends AnyCommandDefinition> = {
-  resolved: ResolvedCommand<TCommand>;
-  argv: ParsedArgv;
-};
-
-/**
- * Result of resolving a command from user positionals.
- */
-export type ResolvedCommand<TCommand extends AnyCommandDefinition> = {
-  /** Space-joined canonical command name. */
-  name: CommandName<TCommand>;
-  /** Canonical command path. */
-  path: TCommand['path'];
-  /** Canonical or alias path matched for this invocation. */
-  matchedPath: CommandAcceptedPath<TCommand>;
-  /** Selected command definition. */
-  command: TCommand;
-  /** Positionals after the command path. */
-  positionals: string[];
-};
-
-/**
- * Command resolved and validated before command context is attached.
- */
-export type PreparedCommand<TCommand extends AnyCommandDefinition> =
-  TCommand extends AnyCommandDefinition
-    ? {
-      /** Space-joined canonical command name. */
-      name: CommandName<TCommand>;
-      /** Canonical command path. */
-      path: TCommand['path'];
-      /** Canonical or alias path matched for this invocation. */
-      matchedPath: CommandAcceptedPath<TCommand>;
-      /** Selected command definition. */
-      command: TCommand;
-      /** Parsed option values. */
-      options: InferOptions<CommandSchema<TCommand>>;
-      /** Explicit option presence metadata. */
-      provided: InferProvidedOptions<CommandSchema<TCommand>>;
-      /** Positionals after the command path. */
-      positionals: string[];
-      /** Prepared payload. */
-      payload: CommandPayload<TCommand>;
-    }
-    : never;
-
-const minimumCommandPathLength = 1;
-
-const commandRoutesByRegistry = new WeakMap<
-  object,
-  readonly AnyCommandRoute[]
->();
-
-/**
- * Defines a command while preserving literal option schema types.
- */
-export function defineCommand<
-  const TSchema extends OptionsSchema,
-  const TPath extends readonly [string, ...string[]],
-  TContext = undefined,
-  TResult = unknown,
-  TMetadata = unknown,
-  TPayload = void,
-  const TAliases extends readonly CommandPath[] = readonly []
->(
-  command: CommandDefinition<
-    TSchema,
-    TContext,
-    TResult,
-    TPath,
-    TMetadata,
-    TPayload,
-    TAliases
-  >
-): CommandDefinition<
-  TSchema,
-  TContext,
-  TResult,
-  TPath,
-  TMetadata,
-  TPayload,
-  TAliases
-> {
-  return command;
-}
-
-/**
- * Defines a command registry while preserving literal command path types.
- */
-export function defineCommandRegistry<
-  const TCommands extends readonly AnyCommandDefinition[]
->(
-  commands: TCommands
-): CommandRegistry<TCommands> {
-  const commandNames = commands.map((command) => commandPathToName(command.path));
-  const routes = createCommandRoutes(commands);
-  const registry = {
-    commands,
-    commandNames: commandNames as unknown as readonly CommandName<TCommands[number]>[]
-  };
-
-  commandRoutesByRegistry.set(
-    registry,
-    routes as readonly AnyCommandRoute[]
-  );
+  commandRoutesByRegistry.set(registry, createCommandRoutes(registry.commands));
 
   return registry;
 }
 
-/**
- * Creates a command mechanics facade from declarative command definitions.
- */
-export function createCommands<
-  const TCommands extends readonly AnyCommandDefinition[]
->(
-  definitions: TCommands
-): Commands<TCommands> {
+/** Creates an immutable set of operations bound to one registry. */
+export function createCommands<const T extends readonly DefinedCommand[]>(
+  definitions: T
+): Commands<T> {
   const registry = defineCommandRegistry(definitions);
-
-  return {
-    definitions,
+  const commands: Commands<T> = {
+    definitions: registry.commands,
     names: registry.commandNames,
     registry,
+    /** Uses the supplied positional arguments without parsing them again. */
     resolve(positionals) {
       return resolveCommand(registry, positionals);
     },
+    /** Preserves the path used to invoke the command, including aliases. */
     resolveFromArgs(args) {
       return resolveCommandFromArgs(registry, args);
     },
-    prepare(args, options) {
-      return prepareCommandFromArgs(registry, args, options);
+    /** Prepares an invocation without using services from the context. */
+    prepare(args) {
+      return prepareCommandFromArgs(registry, args);
     },
-    run<TPrepared extends PreparedCommand<TCommands[number]>>(
-      prepared: TPrepared,
-      context: CommandContext<TPrepared['command']>
-    ) {
-      return runPreparedCommand(prepared, context) as Promise<
-        CommandResult<TPrepared['command']>
-      >;
+    /** Checks registry ownership before passing the context to the handler. */
+    run(prepared, context) {
+      return runPreparedCommand(registry, prepared, context);
     },
-    runFromArgs(args, context, options) {
-      return runCommandFromRegistry(registry, args, context, options);
+    /** Prepares and runs a command with the shared application context. */
+    runFromArgs(args, context) {
+      return runCommandFromRegistry(registry, args, context);
+    }
+  };
+
+  return Object.freeze(commands);
+}
+
+/** Provides operations to define, register and run individual commands directly. */
+export function createCommand(): Command {
+  return { define: defineCommand, registry: createCommands, run: runCommand };
+}
+
+/** Requires metadata both at definition time and after preparation. */
+function createCommandWithTypes<T extends CommandTypeBindings>(
+  options: { metadataRequired: true }
+): BoundCommand<T & { metadataRequired: true }>;
+/** Allows commands to omit metadata when the application types make it optional. */
+function createCommandWithTypes<T extends CommandTypeBindings & { metadataRequired?: false }>():
+  BoundCommand<T>;
+/** Binds commands to a specific builder instance even when two builders share the same types. */
+function createCommandWithTypes(
+  options?: { metadataRequired: true }
+): BoundCommand<CommandTypeBindings> {
+  const members = new WeakSet<DefinedCommand>();
+  const metadataRequired = options?.metadataRequired === true;
+
+  /** Rejects descriptors from other builders even when their types match. */
+  function check(command: DefinedCommand): void {
+    if (!members.has(command)) {
+      throw new TypeError('Expected a command from this builder');
+    }
+  }
+
+  return {
+    /** Records the descriptor only after checking for required metadata. */
+    define: ((...args: Parameters<typeof createDescriptor>) => {
+      const command = createDescriptor(...args);
+
+      if (metadataRequired) {
+        if (command.metadata === undefined) {
+          throw new TypeError('Expected command metadata');
+        }
+
+        requiresMetadata.add(command);
+      }
+
+      members.add(command);
+
+      return command as BoundDefinition<CommandTypeBindings>;
+    }) as BoundDefineCommand<CommandTypeBindings>,
+    /** Checks every descriptor before registration to prevent mixing builders. */
+    registry(definitions) {
+      definitions.forEach(check);
+
+      return createCommands(definitions);
+    },
+    /** Checks that this builder created the command before running it directly. */
+    run(command, args, context) {
+      check(command);
+
+      return runCommand(command, args, context as SharedCommandContext<typeof command>);
     }
   };
 }
 
-/**
- * Creates a semantic command mechanics facade.
- *
- * Use `createCommand.withTypes<...>()` to fix application-level context,
- * result, and metadata types while preserving per-command inference.
- */
-export function createCommand(): Command {
-  return {
-    define: defineCommand,
-    registry: createCommands,
-    run: runCommand
-  };
-}
-
-function createCommandWithTypes<
-  TBindings extends CommandTypeBindings
->(): BoundCommand<TBindings> {
-  return createCommand() as BoundCommand<TBindings>;
-}
-
 createCommand.withTypes = createCommandWithTypes;
 
-/**
- * Checks whether a value is a command name registered in the given registry.
- */
+/** Checks the canonical command name. The list of names excludes aliases. */
 export function isCommandName<
-  const TCommands extends readonly AnyCommandDefinition[]
+  const TCommands extends readonly DefinedCommand[]
 >(
   registry: CommandRegistry<TCommands>,
   value: unknown
@@ -517,11 +259,9 @@ export function isCommandName<
     && registry.commandNames.includes(value as CommandName<TCommands[number]>);
 }
 
-/**
- * Checks whether a prepared command has the given command name.
- */
+/** Narrows a prepared command by canonical name even when invoked through an alias. */
 export function isPreparedCommandName<
-  TPrepared extends PreparedCommand<AnyCommandDefinition>,
+  TPrepared extends PreparedCommand<DefinedCommand>,
   TName extends TPrepared['name']
 >(
   prepared: TPrepared,
@@ -530,11 +270,9 @@ export function isPreparedCommandName<
   return prepared.name === name;
 }
 
-/**
- * Resolves a command from already parsed positional arguments.
- */
+/** Finds the longest matching path in positional arguments already separated from options. */
 export function resolveCommand<
-  const TCommands extends readonly AnyCommandDefinition[]
+  const TCommands extends readonly DefinedCommand[]
 >(
   registry: CommandRegistry<TCommands>,
   positionals: readonly string[]
@@ -550,231 +288,188 @@ export function resolveCommand<
   throw createUnknownCommandError(positionals);
 }
 
-/**
- * Resolves a command from raw CLI arguments using each command's option schema.
- */
-export function resolveCommandFromArgs<
-  const TCommands extends readonly AnyCommandDefinition[]
->(
-  registry: CommandRegistry<TCommands>,
-  args: readonly string[]
-): ResolvedCommand<TCommands[number]> {
-  return resolveCommandArgs(registry, args).resolved;
-}
+/** The shared parse result for a command and its help and version flags. */
+export type Invocation<C extends DefinedCommand> = {
+  readonly resolved: ResolvedCommand<C> | undefined;
+  readonly positionals: readonly string[];
+  readonly options: Record<string, RawOptionValue>;
+};
 
 /**
- * Resolves and validates a command without requiring command context.
+ * Selects a path before parsing options against its schema. A shortcut at the root or a known group
+ * can run without selecting a command.
  */
-export async function prepareCommandFromArgs<
-  const TCommands extends readonly AnyCommandDefinition[]
->(
-  registry: CommandRegistry<TCommands>,
+export function parseInvocation<T extends readonly DefinedCommand[]>(
+  registry: CommandRegistry<T>,
   args: readonly string[],
-  options: CommandResolutionOptions = {}
-): Promise<PreparedCommand<TCommands[number]>> {
-  if (options.strict === true) {
-    return prepareCommandFromArgsStrict(registry, args);
-  }
+  shortcuts: OptionsSchema = {}
+): Invocation<T[number]> {
+  const routes = commandRoutes(registry);
+  const route = findMatchingRawCommandRoute(routes, args);
 
-  const { resolved, argv } = resolveCommandArgs(registry, args);
+  if (!route) {
+    const positionals = commandPositionalsBeforeOptions(args);
+    const firstOption = args[positionals.length];
 
-  return prepareResolvedCommand(
-    resolved,
-    argv.options
-  ) as Promise<PreparedCommand<TCommands[number]>>;
-}
+    if (firstOption !== undefined && isShortcutToken(firstOption, shortcuts)) {
+      const group = routes.some((route) => commandPathMatchesArgs(positionals, route.matchedPath));
 
-function resolveCommandArgs<
-  const TCommands extends readonly AnyCommandDefinition[]
->(
-  registry: CommandRegistry<TCommands>,
-  args: readonly string[]
-): ResolvedCommandArgs<TCommands[number]> {
-  const parsedByCommand = new Map<TCommands[number], ParsedCommandArgs>();
-  let fallback: ResolvedCommandArgs<TCommands[number]> | undefined;
-  let parsingFailure: AnyIcoreError | undefined;
-
-  for (const route of commandRoutes(registry)) {
-    const parsed = parseCommandArgs(
-      route.command,
-      args,
-      parsedByCommand
-    );
-
-    if (isIcoreError(parsed)) {
-      if (fallback === undefined && commandPathMatchesArgs(route.matchedPath, args)) {
-        throw parsed;
+      if (positionals.length > 0 && !group) {
+        throw createUnknownCommandError(positionals);
       }
 
-      parsingFailure ??= parsed;
-      continue;
+      const argv = parseArgv(args, shortcuts);
+
+      if (argv.positionals.length !== positionals.length) {
+        throw createUnexpectedArgumentError(firstOption);
+      }
+
+      return { resolved: undefined, ...argv };
     }
 
-    const { argv, positionalsBeforeUnknownOptionValue } = parsed;
-    const resolved = resolveCommandRoute(route, argv.positionals);
+    const interrupted = findOptionBeforeMatchingCommandPath(routes, args);
+    const unexpected = positionals.length === 0 ? firstOption : interrupted;
 
-    if (resolved === undefined) {
-      continue;
+    if (unexpected !== undefined) {
+      throw createUnexpectedArgumentError(unexpected);
     }
 
-    const match = { resolved, argv };
-
-    if (route.matchedPath.length > positionalsBeforeUnknownOptionValue) {
-      // An unknown option may have consumed a command word. Keep the match for
-      // raw lookup and diagnostics if no other schema accounts for the path.
-      fallback ??= match;
-      continue;
-    }
-
-    // Keep the longer path when both schemas see the same command words.
-    if (
-      fallback === undefined
-      || !commandPathMatchesArgs(fallback.resolved.matchedPath, argv.positionals)
-    ) {
-      return match;
-    }
+    throw createUnknownCommandError(positionals);
   }
 
-  if (fallback !== undefined) {
-    return fallback;
+  const argv = parseArgv(args, { ...route.command.options, ...shortcuts });
+  const resolved = resolveCommandRoute(route, argv.positionals);
+
+  if (!resolved) {
+    throw createUnknownCommandError(argv.positionals);
   }
 
-  if (parsingFailure !== undefined) {
-    throw parsingFailure;
+  return { resolved, ...argv };
+}
+
+/** Selects a command from raw arguments without validating option values or calling hooks. */
+export function resolveCommandFromArgs<T extends readonly DefinedCommand[]>(
+  registry: CommandRegistry<T>,
+  args: readonly string[]
+): ResolvedCommand<T[number]> {
+  const { resolved, positionals } = parseInvocation(registry, args);
+
+  if (!resolved) {
+    throw createUnknownCommandError(positionals);
   }
 
-  throw createUnknownCommandError(parseArgv(args).positionals);
+  return resolved;
 }
 
 /**
- * Runs a prepared command with caller-provided command context.
+ * Validates arguments and prepares the command without running the handler or creating a context.
  */
-export async function runPreparedCommand<TCommand extends AnyCommandDefinition>(
-  prepared: PreparedCommand<TCommand>,
-  context: CommandContext<TCommand>
-): Promise<CommandResult<TCommand>> {
-  const result = await prepared.command.handle({
+export async function prepareCommandFromArgs<T extends readonly DefinedCommand[]>(
+  registry: CommandRegistry<T>,
+  args: readonly string[]
+): Promise<PreparedCommand<T[number]>> {
+  return prepareInvocation(registry, parseInvocation(registry, args));
+}
+
+/**
+ * Rejects copies and invocations from other registries before resource acquisition or execution.
+ */
+export function assertPreparedCommand<T extends readonly DefinedCommand[]>(
+  registry: CommandRegistry<T>,
+  prepared: PreparedCommand<DefinedCommand>
+): void {
+  if (!commandRoutesByRegistry.has(registry) || preparedOwners.get(prepared) !== registry) {
+    throw new TypeError('Expected a command prepared by this registry');
+  }
+}
+
+/** Checks ownership before any host can acquire resources or execute either handler. */
+export function executePreparedCommand<T extends readonly DefinedCommand[]>(
+  registry: CommandRegistry<T>,
+  prepared: PreparedCommand<T[number]>,
+  host: ExecutionHost
+): Promise<Outcome> {
+  assertPreparedCommand(registry, prepared);
+
+  return runWithResources(host, commandHooks(prepared.command), (context) => ({
     options: prepared.options,
     provided: prepared.provided,
     positionals: prepared.positionals,
     context,
     payload: prepared.payload
-  });
-
-  return result as CommandResult<TCommand>;
+  }));
 }
 
 /**
- * Resolves a command from a registry and runs its handler.
+ * Runs the prepared command in its original registry without repeating validation or preparation.
  */
-export async function runCommandFromRegistry<
-  const TCommands extends readonly AnyCommandDefinition[]
+export async function runPreparedCommand<
+  T extends readonly DefinedCommand[],
+  P extends PreparedCommand<T[number]>
 >(
-  registry: CommandRegistry<TCommands>,
-  args: readonly string[],
-  context: CommandContext<TCommands[number]>,
-  options: CommandResolutionOptions = {}
-): Promise<CommandResult<TCommands[number]>> {
-  const prepared = await prepareCommandFromArgs(registry, args, options);
+  registry: CommandRegistry<T>,
+  prepared: P,
+  context: NoInfer<SharedCommandContext<P['command']>>
+): Promise<CommandResult<P['command']>> {
+  const outcome = await executePreparedCommand(registry, prepared, { context });
 
-  return runPreparedCommand(prepared, context);
+  if (!outcome.ok) {
+    throw outcome.error;
+  }
+
+  return outcome.result as CommandResult<P['command']>;
 }
 
-/**
- * Parses arguments, validates command mechanics, and executes a command
- * handler.
- */
-export async function runCommand<
-  const TSchema extends OptionsSchema,
-  TContext,
-  TResult,
-  const TPath extends readonly [string, ...string[]] = readonly [string, ...string[]],
-  TMetadata = unknown,
-  TPayload = void,
-  const TAliases extends readonly CommandPath[] = readonly CommandPath[]
->(
-  command: CommandDefinition<
-    TSchema,
-    TContext,
-    TResult,
-    TPath,
-    TMetadata,
-    TPayload,
-    TAliases
-  >,
+/** Prepares and runs a command with the context shared by all commands in the registry. */
+export async function runCommandFromRegistry<T extends readonly DefinedCommand[]>(
+  registry: CommandRegistry<T>,
   args: readonly string[],
-  context: TContext,
-  options: CommandResolutionOptions = {}
-): Promise<TResult> {
-  const prepared = await prepareCommand(command, args, options);
+  context: NoInfer<SharedCommandContext<T[number]>>
+): Promise<CommandResult<T[number]>> {
+  const prepared = await prepareCommandFromArgs(registry, args);
 
-  return runPreparedCommand(
-    prepared,
-    context as CommandContext<typeof command>
-  ) as Promise<TResult>;
+  return runPreparedCommand(registry, prepared, context);
 }
 
-async function prepareCommand<TCommand extends AnyCommandDefinition>(
-  command: TCommand,
+/** Runs one defined command. A path mismatch reports the expected path. */
+export async function runCommand<C extends DefinedCommand>(
+  command: C,
   args: readonly string[],
-  options: CommandResolutionOptions = {}
-): Promise<PreparedCommand<TCommand>> {
-  const routes = createCommandRoutes([
-    command
-  ]);
-  let matchedRoute: CommandRoute<TCommand> | undefined;
+  context: NoInfer<SharedCommandContext<C>>
+): Promise<CommandResult<C>> {
+  const registry = defineCommandRegistry([command] as const);
+  let invocation: Invocation<C>;
 
-  if (options.strict === true) {
-    matchedRoute = findMatchingRawCommandRoute(routes, args);
-
-    if (matchedRoute === undefined) {
-      assertNoOptionBeforeCommand(args, longestCommandPathLength(routes));
+  try {
+    invocation = parseInvocation(registry, args);
+  }
+  catch (error) {
+    if (IcoreError.is(error, 'UNKNOWN_COMMAND')) {
+      throw createCommandPathMismatchError(command.path, error.details.positionals);
     }
+
+    throw error;
   }
 
-  const argv = parseArgv(args, command.options);
+  const prepared = await prepareInvocation(registry, invocation);
 
-  matchedRoute ??= findMatchingCommandRoute(routes, argv.positionals);
-
-  if (matchedRoute === undefined) {
-    throw createCommandPathMismatchError(command.path, argv.positionals);
-  }
-
-  const resolved = resolveCommandRoute(matchedRoute, argv.positionals);
-
-  if (resolved === undefined) {
-    throw createCommandPathMismatchError(command.path, argv.positionals);
-  }
-
-  return prepareResolvedCommand(resolved, argv.options);
+  return runPreparedCommand(registry, prepared, context);
 }
 
-async function prepareCommandFromArgsStrict<
-  const TCommands extends readonly AnyCommandDefinition[]
->(
-  registry: CommandRegistry<TCommands>,
-  args: readonly string[]
-): Promise<PreparedCommand<TCommands[number]>> {
-  const route = findStrictCommandRoute(registry, args);
+/**
+ * Validates arguments, calls prepare and resolves metadata. The registry takes ownership of the
+ * invocation only after preparation succeeds.
+ */
+export async function prepareInvocation<T extends readonly DefinedCommand[]>(
+  registry: CommandRegistry<T>,
+  invocation: Invocation<T[number]>
+): Promise<PreparedCommand<T[number]>> {
+  const { resolved, options: rawOptions } = invocation;
 
-  if (route === undefined) {
-    throw createUnknownCommandError(commandPositionalsBeforeOptions(args));
+  if (!resolved) {
+    throw createUnknownCommandError(invocation.positionals);
   }
 
-  const argv = parseArgv(args, route.command.options);
-  const resolved = resolveCommandRoute(route, argv.positionals);
-
-  if (resolved === undefined) {
-    throw createUnknownCommandError(argv.positionals);
-  }
-
-  return prepareResolvedCommand(resolved, argv.options);
-}
-
-async function prepareResolvedCommand<TCommand extends AnyCommandDefinition>(
-  resolved: ResolvedCommand<TCommand>,
-  rawOptions: Record<string, RawOptionValue>
-): Promise<PreparedCommand<TCommand>> {
   const { command } = resolved;
 
   if (resolved.positionals.length > 0 && command.allowExtraPositionals !== true) {
@@ -799,31 +494,41 @@ async function prepareResolvedCommand<TCommand extends AnyCommandDefinition>(
   }
 
   const parsed = parseOptionsDetailed(command.options, rawOptions);
-  const input = {
-    options: parsed.options,
-    provided: parsed.provided,
-    positionals: resolved.positionals
-  };
+  const input = Object.freeze({
+    options: Object.freeze(parsed.options),
+    provided: Object.freeze(parsed.provided),
+    positionals: Object.freeze(resolved.positionals)
+  });
 
-  const payload = await command.prepare?.(input);
+  const { prepare, resolveMetadata } = commandHooks(command);
+  const payload = await prepare?.(input);
+  const metadata = resolveMetadata === undefined
+    ? command.metadata
+    : await resolveMetadata(payload, command.metadata);
 
-  return {
-    name: resolved.name,
-    path: resolved.path,
-    matchedPath: resolved.matchedPath,
-    command,
-    options: parsed.options,
-    provided: parsed.provided,
-    positionals: resolved.positionals,
-    payload
-  } as PreparedCommand<TCommand>;
+  if (metadata === undefined && requiresMetadata.has(command)) {
+    throw new TypeError('Expected resolved command metadata');
+  }
+
+  const prepared = Object.freeze({
+    ...resolved,
+    ...input,
+    payload,
+    metadata
+  }) as PreparedCommand<T[number]>;
+
+  preparedOwners.set(prepared, registry);
+
+  return prepared;
 }
 
+/** Joins the path segments to form the public command name. */
 function commandPathToName(path: readonly string[]): string {
   return path.join(' ');
 }
 
-function createCommandRoutes<TCommand extends AnyCommandDefinition>(
+/** Lists canonical paths and aliases together, longest first. */
+function createCommandRoutes<TCommand extends DefinedCommand>(
   commands: readonly TCommand[]
 ): CommandRoute<TCommand>[] {
   const routes: CommandRoute<TCommand>[] = [];
@@ -842,7 +547,8 @@ function createCommandRoutes<TCommand extends AnyCommandDefinition>(
   );
 }
 
-function appendCommandRoute<TCommand extends AnyCommandDefinition>(
+/** Checks for name collisions across canonical paths and aliases before adding a route. */
+function appendCommandRoute<TCommand extends DefinedCommand>(
   routes: CommandRoute<TCommand>[],
   commandNames: Set<string>,
   command: TCommand,
@@ -861,87 +567,24 @@ function appendCommandRoute<TCommand extends AnyCommandDefinition>(
   });
 }
 
+/** Looks up routes by the identity of the original registry object. */
 function commandRoutes<
-  const TCommands extends readonly AnyCommandDefinition[]
+  const TCommands extends readonly DefinedCommand[]
 >(
   registry: CommandRegistry<TCommands>,
 ): readonly CommandRoute<TCommands[number]>[] {
   const cached = commandRoutesByRegistry.get(registry);
 
-  if (cached !== undefined) {
-    return cached as readonly CommandRoute<TCommands[number]>[];
+  if (cached === undefined) {
+    throw new TypeError('Expected a command registry created by icore');
   }
 
-  const routes = createCommandRoutes(registry.commands);
-
-  commandRoutesByRegistry.set(
-    registry,
-    routes as readonly AnyCommandRoute[]
-  );
-
-  return routes;
+  return cached as readonly CommandRoute<TCommands[number]>[];
 }
 
-function parseCommandArgs<TCommand extends AnyCommandDefinition>(
-  command: TCommand,
-  args: readonly string[],
-  parsedByCommand: Map<TCommand, ParsedCommandArgs>
-): ParsedCommandArgs {
-  // Canonical and alias routes share one definition, so route matching must
-  // not parse the same argv again for every accepted path.
-  const cached = parsedByCommand.get(command);
-
-  if (cached !== undefined) {
-    return cached;
-  }
-
-  try {
-    const parsed = parseArgvForCommandResolution(args, command.options);
-
-    parsedByCommand.set(command, parsed);
-
-    return parsed;
-  }
-  catch (error) {
-    if (!isIcoreError(error) || error.category !== 'usage') {
-      throw error;
-    }
-
-    parsedByCommand.set(command, error);
-
-    return error;
-  }
-}
-
-function findStrictCommandRoute<
-  const TCommands extends readonly AnyCommandDefinition[]
->(
-  registry: CommandRegistry<TCommands>,
-  args: readonly string[]
-): CommandRoute<TCommands[number]> | undefined {
-  assertNoOptionBeforeCommand(args, minimumCommandPathLength);
-
-  const routes = commandRoutes(registry);
-  const matchedRoute = findMatchingRawCommandRoute(routes, args);
-
-  if (matchedRoute !== undefined) {
-    return matchedRoute;
-  }
-
-  const interruptedByOption = findOptionBeforeMatchingCommandPath(
-    routes,
-    args
-  );
-
-  if (interruptedByOption !== undefined) {
-    throw createUnexpectedArgumentError(interruptedByOption);
-  }
-
-  return undefined;
-}
-
+/** Finds the flag that interrupted an otherwise matching path so the error can name it. */
 function findOptionBeforeMatchingCommandPath<
-  TCommand extends AnyCommandDefinition
+  TCommand extends DefinedCommand
 >(
   routes: readonly CommandRoute<TCommand>[],
   args: readonly string[]
@@ -965,36 +608,8 @@ function findOptionBeforeMatchingCommandPath<
   return undefined;
 }
 
-function assertNoOptionBeforeCommand(
-  args: readonly string[],
-  commandPathLength: number
-): void {
-  for (let index = 0; index < commandPathLength; index += 1) {
-    const arg = args[index];
-
-    if (arg !== undefined && isOptionBeforeCommand(arg)) {
-      throw createUnexpectedArgumentError(arg);
-    }
-  }
-}
-
-function findMatchingCommandRoute<TCommand extends AnyCommandDefinition>(
-  routes: readonly CommandRoute<TCommand>[],
-  positionals: readonly string[]
-): CommandRoute<TCommand> | undefined {
-  for (const route of routes) {
-    if (
-      resolveMatchingCommandPositionals(route.matchedPath, positionals)
-      !== undefined
-    ) {
-      return route;
-    }
-  }
-
-  return undefined;
-}
-
-function findMatchingRawCommandRoute<TCommand extends AnyCommandDefinition>(
+/** Selects the first matching prefix from routes sorted by descending path length. */
+function findMatchingRawCommandRoute<TCommand extends DefinedCommand>(
   routes: readonly CommandRoute<TCommand>[],
   args: readonly string[]
 ): CommandRoute<TCommand> | undefined {
@@ -1007,13 +622,8 @@ function findMatchingRawCommandRoute<TCommand extends AnyCommandDefinition>(
   return undefined;
 }
 
-function longestCommandPathLength<TCommand extends AnyCommandDefinition>(
-  routes: readonly CommandRoute<TCommand>[]
-): number {
-  return routes[0]?.matchedPath.length ?? minimumCommandPathLength;
-}
-
-function resolveCommandRoute<TCommand extends AnyCommandDefinition>(
+/** Separates the matched path from the remaining arguments and preserves the canonical name. */
+function resolveCommandRoute<TCommand extends DefinedCommand>(
   route: CommandRoute<TCommand>,
   positionals: readonly string[]
 ): ResolvedCommand<TCommand> | undefined {
@@ -1035,6 +645,7 @@ function resolveCommandRoute<TCommand extends AnyCommandDefinition>(
   };
 }
 
+/** Returns the remaining arguments only if the entire path matches. */
 function resolveMatchingCommandPositionals(
   path: readonly string[],
   positionals: readonly string[]
@@ -1048,14 +659,15 @@ function resolveMatchingCommandPositionals(
   return positionals.slice(path.length);
 }
 
+/** Marks the missing command explicitly in diagnostics for empty input. */
 function formatCommandPositionals(positionals: readonly string[]): string {
   return positionals.length === 0 ? '<empty>' : positionals.join(' ');
 }
 
-function commandPathMatchesArgs(
-  path: readonly string[],
-  args: readonly string[]
-): boolean {
+/**
+ * Compares the argument prefix with the path without parsing or copying the remaining arguments.
+ */
+function commandPathMatchesArgs(path: readonly string[], args: readonly string[]): boolean {
   for (let index = 0; index < path.length; index += 1) {
     if (args[index] !== path[index]) {
       return false;
@@ -1065,6 +677,7 @@ function commandPathMatchesArgs(
   return true;
 }
 
+/** Collects the words before the first flag to identify a possible command group. */
 function commandPositionalsBeforeOptions(args: readonly string[]): string[] {
   const positionals: string[] = [];
 
@@ -1079,10 +692,12 @@ function commandPositionalsBeforeOptions(args: readonly string[]): string[] {
   return positionals;
 }
 
+/** A lone dash counts as a positional argument. */
 function isOptionBeforeCommand(arg: string): boolean {
   return arg !== '-' && arg.startsWith('-');
 }
 
+/** Records the expected path and the arguments supplied to a direct invocation. */
 function createCommandPathMismatchError(
   path: CommandPath,
   positionals: readonly string[]
@@ -1101,9 +716,8 @@ function createCommandPathMismatchError(
   );
 }
 
-function createUnknownCommandError(
-  positionals: readonly string[]
-): IcoreError<'UNKNOWN_COMMAND'> {
+/** Preserves the input words for the unknown command error. */
+function createUnknownCommandError(positionals: readonly string[]): IcoreError<'UNKNOWN_COMMAND'> {
   const command = formatCommandPositionals(positionals);
 
   return new IcoreError(
@@ -1117,9 +731,8 @@ function createUnknownCommandError(
   );
 }
 
-function createUnexpectedArgumentError(
-  argument: string
-): IcoreError<'UNEXPECTED_ARGUMENT'> {
+/** Identifies the flag that appeared before the end of the command path. */
+function createUnexpectedArgumentError(argument: string): IcoreError<'UNEXPECTED_ARGUMENT'> {
   return new IcoreError(
     'UNEXPECTED_ARGUMENT',
     `Unexpected argument '${argument}'`,
@@ -1130,9 +743,8 @@ function createUnexpectedArgumentError(
   );
 }
 
-function createDuplicateCommandError(
-  command: string
-): IcoreError<'DUPLICATE_COMMAND'> {
+/** Reports a path collision during registration. */
+function createDuplicateCommandError(command: string): IcoreError<'DUPLICATE_COMMAND'> {
   return new IcoreError(
     'DUPLICATE_COMMAND',
     `Unexpected duplicate command '${command}'`,

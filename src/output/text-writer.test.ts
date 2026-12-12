@@ -19,6 +19,92 @@ function createEventedBackpressureSink() {
 }
 
 describe('createBackpressureTextWriter', () => {
+  test('propagates synchronous Node write failures and releases all listeners', async () => {
+    const failure = new Error('write failed');
+    const sink = new Writable({
+      write() {
+        throw failure;
+      }
+    });
+    const writer = createBackpressureTextWriter(sink);
+
+    await assert.rejects(Promise.resolve(writer.write('text')), (error) => error === failure);
+
+    for (const event of ['error', 'close', 'drain', 'finish']) {
+      assert.equal(sink.listenerCount(event), 0);
+    }
+  });
+
+  test('waits for the write callback even when Node accepts the chunk', async () => {
+    let acknowledge: (() => void) | undefined;
+    const sink = new Writable({
+      write(_chunk, _encoding, callback) {
+        acknowledge = callback;
+      }
+    });
+    const writer = createBackpressureTextWriter(sink);
+    let completed = false;
+    const write = Promise.resolve(writer.write('short')).then(() => {
+      completed = true;
+    });
+
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    assert.equal(completed, false);
+    assert.ok(acknowledge);
+    acknowledge();
+    await write;
+    assert.equal(completed, true);
+    for (const event of ['drain', 'finish', 'error', 'close']) {
+      assert.equal(sink.listenerCount(event), 0);
+    }
+  });
+
+  test('captures late errors and rejects retries without waiting for drain', async () => {
+    for (const highWaterMark of [1, 1024]) {
+      const error = new Error('write failed');
+      let calls = 0;
+      const sink = new Writable({
+        autoDestroy: false,
+        highWaterMark,
+        write(_chunk, _encoding, callback) {
+          calls += 1;
+          setImmediate(() => callback(error));
+        }
+      });
+      const writer = createBackpressureTextWriter(sink);
+
+      await assert.rejects(Promise.resolve(writer.write('first')), (cause) => cause === error);
+      await assert.rejects(Promise.resolve(writer.write('retry')), /write failed|closed/);
+      assert.equal(calls, 1);
+      assert.equal(sink.listenerCount('error'), 0);
+      assert.equal(sink.listenerCount('drain'), 0);
+    }
+  });
+
+  test('settles a backpressured final write when the caller ends the stream', async () => {
+    const sink = new Writable({
+      highWaterMark: 1,
+      write(_chunk, _encoding, callback) {
+        setImmediate(callback);
+      }
+    });
+    const write = createBackpressureTextWriter(sink).write('last');
+
+    sink.end();
+    await write;
+  });
+
+  test('rejects premature close without waiting for a missing callback', async () => {
+    const sink = new Writable({
+      write() {
+        this.destroy();
+      }
+    });
+    const write = createBackpressureTextWriter(sink).write('lost');
+
+    await assert.rejects(Promise.resolve(write), /closed before write completed/);
+  });
+
   test('writes chunks to the sink', async () => {
     const chunks: string[] = [];
     const writer = createBackpressureTextWriter({

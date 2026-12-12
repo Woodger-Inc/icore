@@ -1,26 +1,18 @@
 /**
- * The argv parser module transforms raw CLI tokens into positional segments
- * and unvalidated long-option values.
+ * Parses command-line arguments into options and positional arguments.
  *
- * Allowed here:
- * - splitting argv into positionals and named options;
- * - applying option-schema hints only when token ownership is ambiguous;
- * - rejecting duplicate raw option names before schema validation;
- *
- * This file must not contain typed option validation or command resolution.
+ * The schema maps short aliases to option names and helps distinguish option values from flags.
+ * Command selection and value validation happen separately.
  */
 
 import type { OptionDefinition, OptionsSchema, RawOptionValue } from '../options/schema';
 import { IcoreError } from '../errors/icore-error';
 
-/**
- * Parsed CLI arguments split into positional command path segments and raw
- * named options.
- */
+/** Parsed arguments before handler selection and option validation. */
 export type ParsedArgv = {
-  /** Non-option tokens. */
+  /** Positional arguments in input order, including everything after --. */
   positionals: string[];
-  /** Unvalidated option values. */
+  /** Raw values keyed by long option name. */
   options: Record<string, RawOptionValue>;
 };
 
@@ -35,27 +27,13 @@ const negatedOptionPrefix = 'no-';
 const optionValueSeparator = '=';
 
 /**
- * Parses raw CLI arguments into positionals and raw long-option values.
+ * Parses the arguments in one pass. The -- delimiter ends option parsing. Using both the short and
+ * long forms of the same option counts as a duplicate.
  */
-export function parseArgv(
-  args: readonly string[],
-  schema?: OptionsSchema
-): ParsedArgv {
-  return parseArgvForCommandResolution(args, schema).argv;
-}
-
-/** Tracks how much of a command path was parsed before an unknown option took a value. */
-export function parseArgvForCommandResolution(
-  args: readonly string[],
-  schema?: OptionsSchema
-): {
-  argv: ParsedArgv;
-  positionalsBeforeUnknownOptionValue: number;
-} {
+export function parseArgv(args: readonly string[], schema?: OptionsSchema): ParsedArgv {
   const positionals: string[] = [];
   const options = Object.create(null) as Record<string, RawOptionValue>;
   const aliases = buildShortAliasMap(schema);
-  let positionalsBeforeUnknownOptionValue: number | undefined;
   let parseOptions = true;
 
   for (let index = 0; index < args.length; index += 1) {
@@ -162,7 +140,6 @@ export function parseArgvForCommandResolution(
     }
 
     if (nextArg !== undefined && !nextArg.startsWith('-')) {
-      positionalsBeforeUnknownOptionValue ??= positionals.length;
       options[name] = nextArg;
       index += 1;
       continue;
@@ -171,12 +148,26 @@ export function parseArgvForCommandResolution(
     options[name] = true;
   }
 
-  return {
-    argv: { positionals, options: { ...options } },
-    positionalsBeforeUnknownOptionValue: positionalsBeforeUnknownOptionValue ?? positionals.length
-  };
+  return { positionals, options: { ...options } };
 }
 
+/** Checks short aliases when building a registry or adding shortcut flags. */
+export function validateAliases(schema: OptionsSchema): void {
+  buildShortAliasMap(schema);
+}
+
+/** Recognizes a shortcut without selecting a command or guessing which other flags take values. */
+export function isShortcutToken(token: string, schema: OptionsSchema): boolean {
+  if (token.startsWith(longOptionPrefix)) {
+    const [name] = token.slice(longOptionPrefix.length).split(optionValueSeparator, 1);
+
+    return name !== undefined && Object.hasOwn(schema, name);
+  }
+
+  return isShortOptionToken(token) && buildShortAliasMap(schema).has(token.slice(1));
+}
+
+/** Looks up only options declared directly on the schema. */
 function getOwnOptionDefinition(
   schema: OptionsSchema | undefined,
   name: string
@@ -188,9 +179,8 @@ function getOwnOptionDefinition(
   return schema[name];
 }
 
-function buildShortAliasMap(
-  schema: OptionsSchema | undefined
-): Map<string, ShortAliasDefinition> {
+/** Checks that short aliases are unique and maps them to their long option names. */
+function buildShortAliasMap(schema: OptionsSchema | undefined): Map<string, ShortAliasDefinition> {
   const aliases = new Map<string, ShortAliasDefinition>();
 
   if (schema === undefined) {
@@ -219,6 +209,7 @@ function buildShortAliasMap(
   return aliases;
 }
 
+/** Requires a single ASCII letter. Aliases are case-sensitive. */
 function assertShortAlias(name: string, alias: string): void {
   if (/^[A-Za-z]$/.test(alias)) {
     return;
@@ -227,15 +218,15 @@ function assertShortAlias(name: string, alias: string): void {
   throw createInvalidOptionAliasError(name, alias);
 }
 
+/** Distinguishes a single short option from a long option or a group of flags. */
 function isShortOptionToken(arg: string): boolean {
   return arg.length === shortOptionPrefix.length + 1
     && arg.startsWith(shortOptionPrefix)
     && !arg.startsWith(longOptionPrefix);
 }
 
-function createDuplicateArgumentError(
-  name: string
-): IcoreError<'DUPLICATE_ARGUMENT'> {
+/** Reports the long option name regardless of which form the caller repeated. */
+function createDuplicateArgumentError(name: string): IcoreError<'DUPLICATE_ARGUMENT'> {
   return new IcoreError(
     'DUPLICATE_ARGUMENT',
     `Unexpected duplicate argument '--${name}'`,
@@ -246,9 +237,8 @@ function createDuplicateArgumentError(
   );
 }
 
-function createUnexpectedArgumentError(
-  argument: string
-): IcoreError<'UNEXPECTED_ARGUMENT'> {
+/** Preserves the original token when reporting malformed option syntax. */
+function createUnexpectedArgumentError(argument: string): IcoreError<'UNEXPECTED_ARGUMENT'> {
   return new IcoreError(
     'UNEXPECTED_ARGUMENT',
     `Unexpected argument '${argument}'`,
@@ -259,6 +249,7 @@ function createUnexpectedArgumentError(
   );
 }
 
+/** Reports a short alias collision as a schema definition error. */
 function createDuplicateAliasError(alias: string): IcoreError<'DUPLICATE_ALIAS'> {
   return new IcoreError(
     'DUPLICATE_ALIAS',
@@ -270,6 +261,7 @@ function createDuplicateAliasError(alias: string): IcoreError<'DUPLICATE_ALIAS'>
   );
 }
 
+/** Reports the invalid alias alongside the long option name. */
 function createInvalidOptionAliasError(
   name: string,
   alias: string

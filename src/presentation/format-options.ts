@@ -1,29 +1,18 @@
 /**
- * The presentation format options module defines shared output format
- * contracts for terminal commands.
+ * Defines the supported output formats, the shared --format option schema and its type guard.
  *
- * Allowed here:
- * - supported presentation format names;
- * - reusable option schema for `--format`;
- * - format guards for terminal app composition;
- *
- * This file must not contain rendering logic or command execution.
+ * Other modules render results and run commands.
  */
 
 import type { OptionsSchema } from '../options/schema';
 
-/** Supported output format inferred from the shared presentation format list. */
+/** The format type inferred from the shared list. */
 export type PresentationFormat = typeof presentationFormats[number];
 
-/**
- * Supported output formats for the shared terminal presentation renderer.
- */
+/** Formats supported by the built-in renderers. */
 export const presentationFormats = ['json', 'table', 'csv'] as const;
 
-/**
- * Reusable `--format` option schema for commands that return presentation
- * results.
- */
+/** Shared schema for --format. The default is a text table. */
 export const presentationFormatOptions = {
   format: {
     type: 'string',
@@ -32,9 +21,7 @@ export const presentationFormatOptions = {
   }
 } as const satisfies OptionsSchema;
 
-/**
- * Narrows unknown option values to supported presentation formats.
- */
+/** Checks a string against the shared list of supported formats. */
 export function isPresentationFormat(value: unknown): value is PresentationFormat {
   return typeof value === 'string'
     && presentationFormats.includes(value as PresentationFormat);

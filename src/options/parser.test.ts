@@ -54,7 +54,7 @@ describe('parseOptions', () => {
       (error) => {
         assert.ok(error instanceof IcoreError);
         assert.strictEqual(error.code, 'UNEXPECTED_ARGUMENT');
-        assert.strictEqual(error.message, "Unexpected argument '--unknown'");
+        assert.strictEqual(error.message, 'Unexpected argument \'--unknown\'');
         assert.deepStrictEqual(error.details, {
           reason: 'unknown-option',
           argument: '--unknown',
@@ -77,7 +77,7 @@ describe('parseOptions', () => {
       (error) => {
         assert.ok(error instanceof IcoreError);
         assert.strictEqual(error.code, 'EXPECTED_REQUIRED_ARGUMENT');
-        assert.strictEqual(error.message, "Expected required argument '--token'");
+        assert.strictEqual(error.message, 'Expected required argument \'--token\'');
         assert.deepStrictEqual(error.details, {
           reason: 'option',
           argument: '--token',
@@ -101,7 +101,7 @@ describe('parseOptions', () => {
       (error) => {
         assert.ok(error instanceof IcoreError);
         assert.strictEqual(error.code, 'INVALID_OPTION_TYPE');
-        assert.strictEqual(error.message, "Expected '--limit' as number");
+        assert.strictEqual(error.message, 'Expected \'--limit\' as number');
         assert.deepStrictEqual(error.details, {
           argument: '--limit',
           option: 'limit',
@@ -127,7 +127,7 @@ describe('parseOptions', () => {
       (error) => {
         assert.ok(error instanceof IcoreError);
         assert.strictEqual(error.code, 'INVALID_OPTION_CHOICE');
-        assert.strictEqual(error.message, "Expected '--format' as one of: json");
+        assert.strictEqual(error.message, 'Expected \'--format\' as one of: json');
         assert.deepStrictEqual(error.details, {
           argument: '--format',
           option: 'format',
@@ -197,6 +197,42 @@ describe('parseOptions', () => {
     }
   });
 
+  test('accepts the inclusive upper bound and reports larger arguments', () => {
+    const schema = { count: { type: 'number', max: 10 } } as const;
+
+    assert.equal(parseOptions(schema, { count: '10' }).count, 10);
+    assert.throws(() => parseOptions(schema, { count: '11' }), (error) => {
+      assert.ok(IcoreError.is(error, 'INVALID_OPTION_TYPE'));
+      assert.deepEqual(error.details, {
+        argument: '--count',
+        option: 'count',
+        expected: 'maximum',
+        max: 10,
+        value: 11
+      });
+
+      return true;
+    });
+  });
+
+  test('treats a default above the maximum as a definition error', () => {
+    const schema = { count: { type: 'number', max: 10, default: 11 } } as const;
+
+    assert.throws(() => parseOptions(schema, {}), (error) => {
+      assert.ok(IcoreError.is(error, 'INVALID_OPTION_DEFAULT'));
+      assert.equal(error.category, 'definition');
+      assert.deepEqual(error.details, {
+        argument: '--count',
+        option: 'count',
+        expected: 'maximum',
+        max: 10,
+        value: 11
+      });
+
+      return true;
+    });
+  });
+
   test('rejects non-integer numbers', () => {
     assert.throws(
       () => parseOptions({
@@ -205,7 +241,36 @@ describe('parseOptions', () => {
           integer: true
         }
       }, { depth: '1.5' }),
-      /Expected '--depth' as integer/
+      /Expected '--depth' as a safe integer/
+    );
+  });
+
+  test('checks both safe range and the original decimal fraction for integers', () => {
+    const schema = { count: { type: 'number', integer: true } } as const;
+
+    for (const count of [
+      '0.99999999999999999', '-1.0000000000000001', '9007199254740991.1',
+      '9007199254740992', '9007199254740993', '-9007199254740992',
+      `0.${'0'.repeat(400)}1`
+    ]) {
+      assert.throws(() => parseOptions(schema, { count }), (error) => {
+        assert.ok(IcoreError.is(error, 'INVALID_OPTION_TYPE'));
+        assert.equal(error.details.expected, 'integer');
+        assert.equal(error.details.value, count);
+        return true;
+      });
+    }
+
+    for (const count of ['1.0', '-0.00', '9007199254740991', '-9007199254740991.0']) {
+      assert.equal(parseOptions(schema, { count }).count, Number(count));
+    }
+
+    assert.throws(
+      () => parseOptions({
+        count: { ...schema.count, default: Number.MAX_SAFE_INTEGER + 1 }
+      }, {}),
+      (error) => IcoreError.is(error, 'INVALID_OPTION_DEFAULT')
+        && error.details.expected === 'integer'
     );
   });
 
@@ -235,7 +300,7 @@ describe('parseOptions', () => {
             default: ''
           }
         }, {}),
-        message: "Expected default for '--name' as string",
+        message: 'Expected default for \'--name\' as string',
         details: {
           argument: '--name',
           option: 'name',
@@ -251,7 +316,7 @@ describe('parseOptions', () => {
             default: 'xml'
           }
         } as const, {}),
-        message: "Expected '--format' as one of: json, table",
+        message: 'Expected \'--format\' as one of: json, table',
         details: {
           argument: '--format',
           option: 'format',

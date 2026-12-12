@@ -85,8 +85,7 @@ describe('createCommand', () => {
       metadata: {
         description: string;
       };
-      metadataRequired: true;
-    }>();
+    }>({ metadataRequired: true });
     const greet = command.define({
       path: ['greet'],
       options: {
@@ -102,7 +101,8 @@ describe('createCommand', () => {
         return {
           normalizedName: options.name.trim()
         };
-      },
+      }
+    }, {
       handle({ context, payload }) {
         return `${context.prefix}, ${payload.normalizedName}`;
       }
@@ -163,7 +163,7 @@ function assertBoundCommandInferenceContract(): void {
   };
 
   const command: BoundCommand<CliCommandTypes> =
-    createCommand.withTypes<CliCommandTypes>();
+    createCommand.withTypes<CliCommandTypes>({ metadataRequired: true });
   const getAccounts = command.define({
     path: ['account', 'list'],
     aliases: [
@@ -184,7 +184,8 @@ function assertBoundCommandInferenceContract(): void {
         requestedFormat: options.format,
         state: 'prepared' as const
       };
-    },
+    }
+  }, {
     handle({ context, options, payload }) {
       const format: 'json' | 'table' = options.format;
       const state: 'prepared' = payload.state;
@@ -222,7 +223,7 @@ function assertBoundCommandInferenceContract(): void {
   ): CommandResult<typeof getAccounts> => concreteResult;
 
   acceptConcreteResult({
-    // @ts-expect-error The concrete handler result excludes other bound variants.
+    // @ts-expect-error This handler returns only the text variant.
     type: 'empty'
   });
 
@@ -241,10 +242,9 @@ function assertBoundCommandConstraints(): void {
     metadata: {
       description: string;
     };
-    metadataRequired: true;
-  }>();
+  }>({ metadataRequired: true });
 
-  // @ts-expect-error This bound builder requires metadata.
+  // @ts-expect-error This builder requires metadata.
   command.define({
     path: ['missing-metadata'],
     options: {},
@@ -258,7 +258,7 @@ function assertBoundCommandConstraints(): void {
     metadata: {
       description: 'Invalid result'
     },
-    // @ts-expect-error Command results must satisfy the bound result type.
+    // @ts-expect-error The builder restricts the handler's result type.
     handle() {
       return 42;
     }
@@ -269,6 +269,52 @@ void assertBoundCommandInferenceContract;
 void assertBoundCommandConstraints;
 
 describe('createCommands', () => {
+  test('keeps the registered paths, aliases and option schema immutable', async () => {
+    const path: ['jobs'] = ['jobs'];
+    const aliases: [['ls']] = [['ls']];
+    const options = { format: { type: 'string' as const, choices: ['table', 'csv'] } };
+    const list = defineCommand({ path, aliases, options, handle() {} });
+    const definitions = [list];
+    const commands = createCommands(definitions);
+    const prepared = await commands.prepare(['ls']);
+
+    assert.equal(Reflect.set(commands.definitions, 'length', 0), false);
+    assert.equal(Reflect.set(commands.registry.commands, 'length', 0), false);
+    assert.equal(Reflect.set(list.path, 0, 'other'), false);
+    assert.ok(list.aliases);
+    assert.equal(Reflect.set(list.aliases[0], 0, 'other'), false);
+    assert.equal(Reflect.set(list.options.format, 'type', 'number'), false);
+    assert.equal(Reflect.set(list.options.format.choices, 0, 'other'), false);
+    assert.deepEqual(prepared.matchedPath, ['ls']);
+
+    function checkReadonlyTypes(): void {
+      // @ts-expect-error A mutable input array still produces a read-only registry.
+      commands.definitions.push(list);
+      // @ts-expect-error The low-level registry exposes the same read-only list.
+      commands.registry.commands.pop();
+      // @ts-expect-error The run method cannot be replaced after registration.
+      commands.run = createCommands(definitions).run;
+      // @ts-expect-error The canonical path is fixed at definition time.
+      list.path[0] = 'jobs';
+      // @ts-expect-error The alias list is fixed at definition time.
+      list.aliases?.pop();
+      if (list.aliases) {
+        // @ts-expect-error Each alias path is also read-only.
+        list.aliases[0][0] = 'ls';
+      }
+      // @ts-expect-error The descriptor prevents replacing an option definition.
+      list.options.format = options.format;
+      // @ts-expect-error Option fields are read-only.
+      list.options.format.type = 'string';
+      // @ts-expect-error The descriptor owns a read-only copy of the choices.
+      list.options.format.choices.push('json');
+      // @ts-expect-error The matched path is a read-only registry path.
+      prepared.matchedPath[0] = 'ls';
+    }
+
+    void checkReadonlyTypes;
+  });
+
   test('creates a command mechanics facade', async () => {
     const command = defineCommand({
       path: ['users', 'get-accounts'],
@@ -321,7 +367,7 @@ describe('createCommands', () => {
   });
 });
 
-describe('command registry', () => {
+describe('defineCommandRegistry', () => {
   test('defines command names and checks registered names', () => {
     const command = defineCommand({
       path: ['users', 'get-accounts'],
@@ -462,7 +508,7 @@ describe('command registry', () => {
       (error) => {
         assert.ok(error instanceof IcoreError);
         assert.strictEqual(error.code, 'DUPLICATE_COMMAND');
-        assert.strictEqual(error.message, "Unexpected duplicate command 'users get-accounts'");
+        assert.strictEqual(error.message, 'Unexpected duplicate command \'users get-accounts\'');
         assert.deepStrictEqual(error.details, {
           command: 'users get-accounts'
         });
@@ -471,7 +517,9 @@ describe('command registry', () => {
       }
     );
   });
+});
 
+describe('resolveCommand', () => {
   test('resolves the most specific matching command from positionals', () => {
     const specificCommand = defineCommand({
       path: ['users', 'get-accounts'],
@@ -584,7 +632,9 @@ describe('command registry', () => {
     ]);
     assert.deepStrictEqual(resolved.positionals, ['extra']);
   });
+});
 
+describe('resolveCommandFromArgs', () => {
   test('resolves commands from raw args using command option schemas', () => {
     const command = defineCommand({
       path: ['users', 'get-accounts'],
@@ -603,9 +653,9 @@ describe('command registry', () => {
     ] as const);
 
     const resolved = resolveCommandFromArgs(commandRegistry, [
-      '--verbose',
       'users',
       'get-accounts',
+      '--verbose',
       'extra'
     ]);
 
@@ -615,7 +665,7 @@ describe('command registry', () => {
     assert.deepStrictEqual(resolved.positionals, ['extra']);
   });
 
-  test('resolves option-first aliases from raw args', () => {
+  test('resolves aliases from raw args', () => {
     const command = defineCommand({
       path: ['account', 'list'],
       aliases: [
@@ -634,9 +684,9 @@ describe('command registry', () => {
       command
     ] as const);
     const resolved = resolveCommandFromArgs(commandRegistry, [
-      '--format=json',
       'users',
-      'get-accounts'
+      'get-accounts',
+      '--format=json'
     ]);
 
     assert.strictEqual(resolved.command, command);
@@ -645,7 +695,7 @@ describe('command registry', () => {
     assert.strictEqual(resolved.matchedPath, command.aliases?.[0]);
   });
 
-  test('resolves a leading flag when a positional names another command', async () => {
+  test('resolves a flag when a positional names another command', async () => {
     const help = defineCommand({
       path: ['help'],
       options: { verbose: { type: 'boolean' } },
@@ -665,7 +715,7 @@ describe('command registry', () => {
       const commands = createCommands(definitions);
 
       for (const target of [['status'], ['system', 'status']]) {
-        const args = ['--verbose', 'help', ...target];
+        const args = ['help', '--verbose', ...target];
 
         assert.strictEqual(commands.resolveFromArgs(args).command, help);
         assert.deepStrictEqual(await commands.runFromArgs(args, undefined), {
@@ -676,12 +726,12 @@ describe('command registry', () => {
     }
   });
 
-  test('keeps a raw command match for reporting an unknown leading option', async () => {
+  test('rejects unknown leading options on resolution and preparation', async () => {
     const status = defineCommand({ path: ['status'], options: {}, handle() {} });
     const commands = createCommands([status]);
     const args = ['--config', 'local', 'status'];
 
-    assert.strictEqual(commands.resolveFromArgs(args).command, status);
+    assert.throws(() => commands.resolveFromArgs(args), /Unexpected argument '--config'/);
     await assert.rejects(commands.prepare(args), (error) => {
       assert.ok(IcoreError.is(error, 'UNEXPECTED_ARGUMENT'));
       assert.strictEqual(error.details.argument, '--config');
@@ -705,14 +755,14 @@ describe('command registry', () => {
     const commands = createCommands([jobs, list]);
 
     for (const suffix of [[], ['--label', '--label']]) {
-      const args = ['jobs', '--config', 'local', 'list', ...suffix];
+      const args = ['jobs', 'list', '--config', 'local', ...suffix];
 
       assert.strictEqual(commands.resolveFromArgs(args).command, list);
       await assert.rejects(commands.prepare(args), /Unexpected argument '--config'/);
     }
   });
 
-  test('resolves raw arguments after a parsing failure in another command schema', () => {
+  test('only parses raw arguments against the selected schema', () => {
     const other = defineCommand({
       path: ['other'],
       aliases: [['unused']],
@@ -736,12 +786,14 @@ describe('command registry', () => {
         search
       );
       assert.strictEqual(
-        resolveCommandFromArgs(registry, ['--label', '--label', 'find']).command,
+        resolveCommandFromArgs(registry, ['find', '--label', '--label']).command,
         search
       );
     }
   });
+});
 
+describe('runCommandFromRegistry', () => {
   test('runs resolved command from registry', async () => {
     const commandRegistry = defineCommandRegistry([
       defineCommand({
@@ -762,7 +814,7 @@ describe('command registry', () => {
             format: 'json' | 'table';
             verbose: boolean | undefined;
           };
-          positionals: string[];
+          positionals: readonly string[];
           context: { accountId: string };
         }) {
           return [
@@ -777,9 +829,9 @@ describe('command registry', () => {
 
     assert.strictEqual(
       await runCommandFromRegistry(commandRegistry, [
-        '--verbose',
         'users',
         'get-accounts',
+        '--verbose',
         '--format',
         'json',
         'extra'
@@ -802,49 +854,13 @@ describe('command registry', () => {
     ] as const);
 
     await assert.rejects(
-      () => runCommandFromRegistry(commandRegistry, ['unknown'], {
-        accountId: 'account-id'
-      }),
+      () => runCommandFromRegistry(commandRegistry, ['unknown'], undefined),
       /Unknown command: unknown/
-    );
-  });
-
-  test('throws machine-readable unknown command errors', async () => {
-    const commandRegistry = defineCommandRegistry([
-      defineCommand({
-        path: ['users'],
-        options: {},
-        handle() {
-          return 'users';
-        }
-      })
-    ] as const);
-    const assertUnknownCommandError = (error: unknown): boolean => {
-      assert.ok(error instanceof IcoreError);
-      assert.strictEqual(error.code, 'UNKNOWN_COMMAND');
-      assert.strictEqual(error.message, 'Unknown command: unknown');
-      assert.deepStrictEqual(error.details, {
-        reason: 'unresolved',
-        command: 'unknown',
-        positionals: ['unknown']
-      });
-
-      return true;
-    };
-
-    assert.throws(
-      () => resolveCommand(commandRegistry, ['unknown']),
-      assertUnknownCommandError
-    );
-
-    await assert.rejects(
-      () => prepareCommandFromArgs(commandRegistry, ['unknown']),
-      assertUnknownCommandError
     );
   });
 });
 
-describe('two-phase command execution', () => {
+describe('prepareCommandFromArgs', () => {
   test('prepares dash-prefixed values independently of other command schemas', async () => {
     const other = defineCommand({
       path: ['other'],
@@ -864,7 +880,7 @@ describe('two-phase command execution', () => {
 
       for (const args of [
         ['search', '--label', '--label'],
-        ['--label', '--label', 'search']
+        ['search', '--label=--label']
       ]) {
         const prepared = await commands.prepare(args);
 
@@ -897,15 +913,15 @@ describe('two-phase command execution', () => {
       (error) => {
         assert.ok(error instanceof IcoreError);
         assert.strictEqual(error.code, 'DUPLICATE_ARGUMENT');
-        assert.strictEqual(error.message, "Unexpected duplicate argument '--verbose'");
+        assert.strictEqual(error.message, 'Unexpected duplicate argument \'--verbose\'');
 
         return true;
       }
     );
   });
 
-  test('rejects invalid definitions while looking for another command', async () => {
-    const commands = createCommands([
+  test('rejects invalid definitions when registering commands', () => {
+    const register = () => createCommands([
       defineCommand({
         path: ['other'],
         options: { label: { type: 'boolean', alias: 'invalid' } },
@@ -918,7 +934,7 @@ describe('two-phase command execution', () => {
       })
     ] as const);
 
-    await assert.rejects(commands.prepare(['search']), (error) => {
+    assert.throws(register, (error) => {
       assert.ok(error instanceof IcoreError);
       assert.strictEqual(error.code, 'INVALID_OPTION_ALIAS');
 
@@ -946,7 +962,7 @@ describe('two-phase command execution', () => {
     assert.strictEqual(handled, false);
   });
 
-  test('keeps legacy before-command option resolution by default', async () => {
+  test('rejects before-command options during preparation', async () => {
     const commandRegistry = defineCommandRegistry([
       defineCommand({
         path: ['users'],
@@ -959,11 +975,11 @@ describe('two-phase command execution', () => {
 
     await assert.rejects(
       () => prepareCommandFromArgs(commandRegistry, ['--unknown', 'users']),
-      /Unknown command: <empty>/
+      /Unexpected argument '--unknown'/
     );
   });
 
-  test('rejects long options before command path in strict mode', async () => {
+  test('rejects long options before command path', async () => {
     let handled = false;
     const commandRegistry = defineCommandRegistry([
       defineCommand({
@@ -985,9 +1001,7 @@ describe('two-phase command execution', () => {
       ['--verbose', 'users']
     ]) {
       await assert.rejects(
-        () => prepareCommandFromArgs(commandRegistry, args, {
-          strict: true
-        }),
+        () => prepareCommandFromArgs(commandRegistry, args),
         (error) => {
           assert.ok(error instanceof IcoreError);
           assert.strictEqual(error.code, 'UNEXPECTED_ARGUMENT');
@@ -1005,7 +1019,7 @@ describe('two-phase command execution', () => {
     assert.strictEqual(handled, false);
   });
 
-  test('rejects short options before command path in strict mode', async () => {
+  test('rejects short options before command path', async () => {
     const commandRegistry = defineCommandRegistry([
       defineCommand({
         path: ['users'],
@@ -1017,13 +1031,11 @@ describe('two-phase command execution', () => {
     ] as const);
 
     await assert.rejects(
-      () => prepareCommandFromArgs(commandRegistry, ['-x', 'users'], {
-        strict: true
-      }),
+      () => prepareCommandFromArgs(commandRegistry, ['-x', 'users']),
       (error) => {
         assert.ok(error instanceof IcoreError);
         assert.strictEqual(error.code, 'UNEXPECTED_ARGUMENT');
-        assert.strictEqual(error.message, "Unexpected argument '-x'");
+        assert.strictEqual(error.message, 'Unexpected argument \'-x\'');
         assert.deepStrictEqual(error.details, {
           reason: 'option-before-command',
           argument: '-x'
@@ -1034,7 +1046,7 @@ describe('two-phase command execution', () => {
     );
   });
 
-  test('rejects options between registry command path segments in strict mode', async () => {
+  test('rejects options between registry command path segments', async () => {
     const commandRegistry = defineCommandRegistry([
       defineCommand({
         path: ['users', 'current'],
@@ -1056,13 +1068,11 @@ describe('two-phase command execution', () => {
         '--format',
         'json',
         'current'
-      ], {
-        strict: true
-      }),
+      ]),
       (error) => {
         assert.ok(error instanceof IcoreError);
         assert.strictEqual(error.code, 'UNEXPECTED_ARGUMENT');
-        assert.strictEqual(error.message, "Unexpected argument '--format'");
+        assert.strictEqual(error.message, 'Unexpected argument \'--format\'');
         assert.deepStrictEqual(error.details, {
           reason: 'option-before-command',
           argument: '--format'
@@ -1073,7 +1083,7 @@ describe('two-phase command execution', () => {
     );
   });
 
-  test('accepts options after command path in strict mode', async () => {
+  test('accepts options after command path', async () => {
     const commandRegistry = defineCommandRegistry([
       defineCommand({
         path: ['users'],
@@ -1091,9 +1101,7 @@ describe('two-phase command execution', () => {
     const prepared = await prepareCommandFromArgs(commandRegistry, [
       'users',
       '--verbose'
-    ], {
-      strict: true
-    });
+    ]);
 
     assert.deepStrictEqual(prepared.options, {
       verbose: true
@@ -1101,7 +1109,7 @@ describe('two-phase command execution', () => {
     assert.strictEqual(prepared.matchedPath, prepared.path);
   });
 
-  test('supports alias paths in strict mode without accepting option-first syntax', async () => {
+  test('supports alias paths without accepting option-first syntax', async () => {
     const command = defineCommand({
       path: ['account', 'list'],
       aliases: [
@@ -1123,9 +1131,7 @@ describe('two-phase command execution', () => {
       'users',
       'get-accounts',
       '--format=json'
-    ], {
-      strict: true
-    });
+    ]);
 
     assert.strictEqual(prepared.name, 'account list');
     assert.strictEqual(prepared.path, command.path);
@@ -1136,14 +1142,12 @@ describe('two-phase command execution', () => {
         '--format=json',
         'users',
         'get-accounts'
-      ], {
-        strict: true
-      }),
+      ]),
       /Unexpected argument '--format=json'/
     );
   });
 
-  test('prepares option-first aliases and runs canonical hooks once', async () => {
+  test('prepares aliases and runs canonical hooks once', async () => {
     let prepareCalls = 0;
     let handleCalls = 0;
     const command = defineCommand({
@@ -1163,7 +1167,8 @@ describe('two-phase command execution', () => {
         return {
           format: options.format
         };
-      },
+      }
+    }, {
       handle({ payload }) {
         handleCalls += 1;
 
@@ -1174,9 +1179,9 @@ describe('two-phase command execution', () => {
       command
     ] as const);
     const prepared = await prepareCommandFromArgs(commandRegistry, [
-      '--format=json',
       'users',
-      'get-accounts'
+      'get-accounts',
+      '--format=json'
     ]);
 
     assert.strictEqual(prepared.name, 'account list');
@@ -1185,7 +1190,7 @@ describe('two-phase command execution', () => {
     assert.strictEqual(prepareCalls, 1);
     assert.strictEqual(handleCalls, 0);
     assert.strictEqual(
-      await runPreparedCommand(prepared, undefined),
+      await runPreparedCommand(commandRegistry, prepared, undefined),
       'json'
     );
     assert.strictEqual(prepareCalls, 1);
@@ -1313,7 +1318,7 @@ describe('two-phase command execution', () => {
         assert.strictEqual(error.code, 'UNEXPECTED_POSITIONAL');
         assert.strictEqual(
           error.message,
-          "Unexpected positional argument for 'users get-accounts': extra"
+          'Unexpected positional argument for \'users get-accounts\': extra'
         );
         assert.deepStrictEqual(error.details, {
           command: 'account list',
@@ -1335,7 +1340,8 @@ describe('two-phase command execution', () => {
         options: {},
         prepare() {
           throw new Error('prepare failed');
-        },
+        }
+      }, {
         handle() {
           handled = true;
           return 'ok';
@@ -1387,7 +1393,8 @@ describe('two-phase command execution', () => {
         return {
           normalizedName: parsedOptions.name.trim().toLowerCase()
         };
-      },
+      }
+    }, {
       handle({ payload, context }: {
         payload: { normalizedName: string };
         context: { prefix: string };
@@ -1411,7 +1418,7 @@ describe('two-phase command execution', () => {
 
     assert.strictEqual(normalizedName, 'alice');
     assert.strictEqual(
-      await runPreparedCommand(prepared, {
+      await runPreparedCommand(commandRegistry, prepared, {
         prefix: 'user'
       }),
       'user:alice'
@@ -1426,7 +1433,8 @@ describe('two-phase command execution', () => {
         return {
           accountId: 'account-id'
         };
-      },
+      }
+    }, {
       handle({ payload, context }: {
         payload: { accountId: string };
         context: { prefix: string };
@@ -1441,10 +1449,9 @@ describe('two-phase command execution', () => {
         return {
           projectId: 'project-id'
         };
-      },
-      handle({ payload }: {
-        payload: { projectId: string };
-      }) {
+      }
+    }, {
+      handle({ payload }: { payload: { projectId: string } }) {
         return payload.projectId;
       }
     });
@@ -1464,6 +1471,7 @@ describe('two-phase command execution', () => {
       prefix: 'account'
     };
     const result: CommandResult<typeof accountCommand> = await runPreparedCommand(
+      commandRegistry,
       prepared,
       context
     );
@@ -1471,7 +1479,9 @@ describe('two-phase command execution', () => {
     assert.strictEqual(payload.accountId, 'account-id');
     assert.strictEqual(result, 'account:account-id');
   });
+});
 
+describe('runPreparedCommand', () => {
   test('runs prepared commands with parsed input and command context', async () => {
     const options = {
       name: {
@@ -1488,11 +1498,12 @@ describe('two-phase command execution', () => {
         assert.strictEqual(input.options.name, 'Alice');
         assert.strictEqual(input.provided.name, true);
         assert.deepStrictEqual(input.positionals, ['extra']);
-      },
+      }
+    }, {
       handle({ options: parsedOptions, provided, positionals, context }: {
         options: { name: string };
         provided: { name: boolean };
-        positionals: string[];
+        positionals: readonly string[];
         context: { accountId: string };
       }) {
         handled = true;
@@ -1518,7 +1529,7 @@ describe('two-phase command execution', () => {
 
     assert.strictEqual(handled, false);
     assert.strictEqual(
-      await runPreparedCommand(prepared, {
+      await runPreparedCommand(commandRegistry, prepared, {
         accountId: 'account-id'
       }),
       'account-id:Alice:true:extra'
@@ -1546,7 +1557,7 @@ describe('two-phase command execution', () => {
       ]);
 
       assert.deepStrictEqual(prepared.positionals, ['-x']);
-      assert.strictEqual(await runPreparedCommand(prepared, undefined), '-x');
+      assert.strictEqual(await runPreparedCommand(commandRegistry, prepared, undefined), '-x');
     }
   );
 
@@ -1554,18 +1565,14 @@ describe('two-phase command execution', () => {
     const accountCommand = defineCommand({
       path: ['accounts'],
       options: {},
-      handle({ context }: {
-        context: { accountId: string };
-      }) {
+      handle({ context }: { context: { accountId: string } }) {
         return `account:${context.accountId}`;
       }
     });
     const projectCommand = defineCommand({
       path: ['projects'],
       options: {},
-      handle({ context }: {
-        context: { projectId: string };
-      }) {
+      handle({ context }: { context: { projectId: string } }) {
         return `project:${context.projectId}`;
       }
     });
@@ -1580,12 +1587,13 @@ describe('two-phase command execution', () => {
 
     if (prepared.name === 'accounts') {
       assert.strictEqual(
-        await runPreparedCommand(prepared, {
+        await runPreparedCommand(commandRegistry, prepared, {
           accountId: 'account-id'
         }),
         'account:account-id'
       );
-    } else {
+    }
+    else {
       assert.fail('Expected accounts command');
     }
   });
@@ -1619,7 +1627,7 @@ describe('two-phase command execution', () => {
       assert.strictEqual(result, 'account-id');
 
       function assertContextContract(selected: PreparedCommand<typeof account>): void {
-        // @ts-expect-error A narrowed account command cannot receive project context.
+        // @ts-expect-error The accounts command cannot use a project context.
         void commands.run(selected, { projectId: 42 });
       }
 
@@ -1627,17 +1635,53 @@ describe('two-phase command execution', () => {
     }
   );
 
-  test('runCommand calls prepare hooks before handlers', async () => {
+});
+
+describe('mechanics', () => {
+  test('throws machine-readable unknown command errors', async () => {
+    const commandRegistry = defineCommandRegistry([
+      defineCommand({
+        path: ['users'],
+        options: {},
+        handle() {
+          return 'users';
+        }
+      })
+    ] as const);
+    const assertUnknownCommandError = (error: unknown): boolean => {
+      assert.ok(error instanceof IcoreError);
+      assert.strictEqual(error.code, 'UNKNOWN_COMMAND');
+      assert.strictEqual(error.message, 'Unknown command: unknown');
+      assert.deepStrictEqual(error.details, {
+        reason: 'unresolved',
+        command: 'unknown',
+        positionals: ['unknown']
+      });
+
+      return true;
+    };
+
+    assert.throws(
+      () => resolveCommand(commandRegistry, ['unknown']),
+      assertUnknownCommandError
+    );
+
+    await assert.rejects(
+      () => prepareCommandFromArgs(commandRegistry, ['unknown']),
+      assertUnknownCommandError
+    );
+  });
+
+  test('calls prepare hooks before handlers in direct execution', async () => {
     const calls: string[] = [];
     const command = defineCommand({
       path: ['users'],
       options: {},
       prepare() {
         calls.push('prepare');
-      },
-      handle({ context }: {
-        context: { accountId: string };
-      }) {
+      }
+    }, {
+      handle({ context }: { context: { accountId: string } }) {
         calls.push('handle');
 
         return context.accountId;
@@ -1656,7 +1700,7 @@ describe('two-phase command execution', () => {
     ]);
   });
 
-  test('runCommand and runCommandFromRegistry pass prepare payload to handlers', async () => {
+  test('passes the same payload through direct and registry execution', async () => {
     const command = defineCommand({
       path: ['users'],
       options: {},
@@ -1664,7 +1708,8 @@ describe('two-phase command execution', () => {
         return {
           value: 'prepared'
         };
-      },
+      }
+    }, {
       handle({ payload }) {
         return payload.value;
       }
@@ -1683,7 +1728,7 @@ describe('two-phase command execution', () => {
     );
   });
 
-  test('runCommandFromRegistry calls prepare hooks before handlers', async () => {
+  test('calls prepare hooks before handlers in registry execution', async () => {
     const calls: string[] = [];
     const commandRegistry = defineCommandRegistry([
       defineCommand({
@@ -1691,10 +1736,9 @@ describe('two-phase command execution', () => {
         options: {},
         prepare() {
           calls.push('prepare');
-        },
-        handle({ context }: {
-          context: { accountId: string };
-        }) {
+        }
+      }, {
+        handle({ context }: { context: { accountId: string } }) {
           calls.push('handle');
 
           return context.accountId;
@@ -1714,7 +1758,7 @@ describe('two-phase command execution', () => {
     ]);
   });
 
-  test('runCommandFromRegistry passes strict mode to prepare', async () => {
+  test('rejects options before the path in registry execution', async () => {
     let handled = false;
     const commandRegistry = defineCommandRegistry([
       defineCommand({
@@ -1728,9 +1772,7 @@ describe('two-phase command execution', () => {
     ] as const);
 
     await assert.rejects(
-      () => runCommandFromRegistry(commandRegistry, ['--unknown', 'users'], undefined, {
-        strict: true
-      }),
+      () => runCommandFromRegistry(commandRegistry, ['--unknown', 'users'], undefined),
       /Unexpected argument '--unknown'/
     );
     assert.strictEqual(handled, false);
@@ -1768,7 +1810,7 @@ describe('runCommand', () => {
     });
   });
 
-  test('runs direct commands through alias paths in default and strict modes', async () => {
+  test('runs direct commands through alias paths with named options', async () => {
     let handleCalls = 0;
     const command = defineCommand({
       path: ['account', 'list'],
@@ -1791,7 +1833,7 @@ describe('runCommand', () => {
     assert.strictEqual(
       await runCommand(
         command,
-        ['--format=json', 'users', 'get-accounts'],
+        ['users', 'get-accounts', '--format=json'],
         undefined
       ),
       'json'
@@ -1800,17 +1842,14 @@ describe('runCommand', () => {
       await runCommand(
         command,
         ['users', 'get-accounts', '--format=table'],
-        undefined,
-        {
-          strict: true
-        }
+        undefined
       ),
       'table'
     );
     assert.strictEqual(handleCalls, 2);
   });
 
-  test('keeps legacy before-command option handling by default', async () => {
+  test('rejects before-command options during direct execution', async () => {
     const command = defineCommand({
       path: ['users', 'get-accounts'],
       options: {},
@@ -1821,7 +1860,7 @@ describe('runCommand', () => {
 
     await assert.rejects(
       () => runCommand(command, ['--unknown', 'users', 'get-accounts'], undefined),
-      /Expected command 'users get-accounts'/
+      /Unexpected argument '--unknown'/
     );
   });
 
@@ -1839,7 +1878,7 @@ describe('runCommand', () => {
       (error) => {
         assert.ok(error instanceof IcoreError);
         assert.strictEqual(error.code, 'UNKNOWN_COMMAND');
-        assert.strictEqual(error.message, "Expected command 'users get-accounts'");
+        assert.strictEqual(error.message, 'Expected command \'users get-accounts\'');
         assert.deepStrictEqual(error.details, {
           reason: 'path-mismatch',
           command: 'users get-accounts',
@@ -1852,7 +1891,7 @@ describe('runCommand', () => {
     );
   });
 
-  test('rejects options before command path in strict mode', async () => {
+  test('rejects options before command path', async () => {
     let handled = false;
     const command = defineCommand({
       path: ['users', 'get-accounts'],
@@ -1873,9 +1912,7 @@ describe('runCommand', () => {
       ['-x', 'users', 'get-accounts']
     ]) {
       await assert.rejects(
-        () => runCommand(command, args, undefined, {
-          strict: true
-        }),
+        () => runCommand(command, args, undefined),
         (error) => {
           assert.ok(error instanceof IcoreError);
           assert.strictEqual(error.code, 'UNEXPECTED_ARGUMENT');
@@ -1893,7 +1930,7 @@ describe('runCommand', () => {
     assert.strictEqual(handled, false);
   });
 
-  test('accepts options after command path in strict mode', async () => {
+  test('accepts options after command path', async () => {
     const command = defineCommand({
       path: ['users', 'get-accounts'],
       options: {
@@ -1912,16 +1949,13 @@ describe('runCommand', () => {
       await runCommand(
         command,
         ['users', 'get-accounts', '--format', 'json'],
-        undefined,
-        {
-          strict: true
-        }
+        undefined
       ),
       'json'
     );
   });
 
-  test('rejects options between command path segments in strict mode', async () => {
+  test('rejects options between command path segments', async () => {
     let handled = false;
     const command = defineCommand({
       path: ['users', 'current'],
@@ -1941,15 +1975,12 @@ describe('runCommand', () => {
       () => runCommand(
         command,
         ['users', '--format', 'json', 'current'],
-        undefined,
-        {
-          strict: true
-        }
+        undefined
       ),
       (error) => {
         assert.ok(error instanceof IcoreError);
         assert.strictEqual(error.code, 'UNEXPECTED_ARGUMENT');
-        assert.strictEqual(error.message, "Unexpected argument '--format'");
+        assert.strictEqual(error.message, 'Unexpected argument \'--format\'');
         assert.deepStrictEqual(error.details, {
           reason: 'option-before-command',
           argument: '--format'
@@ -2183,7 +2214,7 @@ describe('runCommand', () => {
         assert.strictEqual(error.code, 'UNEXPECTED_POSITIONAL');
         assert.strictEqual(
           error.message,
-          "Unexpected positional argument for 'users get-accounts': extra"
+          'Unexpected positional argument for \'users get-accounts\': extra'
         );
         assert.deepStrictEqual(error.details, {
           command: 'users get-accounts',
@@ -2196,3 +2227,191 @@ describe('runCommand', () => {
     );
   });
 });
+
+describe('Commands', () => {
+  test('never executes a parent when the selected child has a parsing error', async () => {
+    const calls: string[] = [];
+    const parent = defineCommand({
+      path: ['jobs'],
+      options: { verbose: { type: 'boolean' } },
+      allowExtraPositionals: true,
+      handle() {
+        calls.push('parent');
+      }
+    });
+    const child = defineCommand({
+      path: ['jobs', 'list'],
+      aliases: [['jobs', 'ls']],
+      options: { verbose: { type: 'boolean', alias: 'v' } },
+      handle() {
+        calls.push('child');
+      }
+    });
+
+    for (const definitions of [[parent, child], [child, parent]] as const) {
+      const commands = createCommands(definitions);
+
+      for (const verb of ['list', 'ls']) {
+        const leading = ['--verbose', 'jobs', verb, '-v'];
+        const duplicate = ['jobs', verb, '--verbose', '-v'];
+
+        assert.throws(() => commands.resolveFromArgs(leading), /Unexpected argument '--verbose'/);
+        await assert.rejects(commands.runFromArgs(leading, undefined), (error) =>
+          IcoreError.is(error, 'UNEXPECTED_ARGUMENT')
+            && error.details.reason === 'option-before-command');
+        await assert.rejects(commands.runFromArgs(duplicate, undefined), (error) =>
+          IcoreError.is(error, 'DUPLICATE_ARGUMENT'));
+      }
+    }
+
+    assert.deepEqual(calls, []);
+  });
+
+  test('rejects foreign and copied preparations for the same definition', async () => {
+    let handled = 0;
+    const status = defineCommand({
+      path: ['status'],
+      options: { raw: { type: 'boolean' } },
+      handle() {
+        handled += 1;
+      }
+    });
+    const a = createCommands([status]);
+    const b = createCommands([status]);
+    const prepared = await a.prepare(['status', '--raw']);
+
+    assert.equal('handle' in prepared.command, false);
+    assert.equal(Object.isFrozen(prepared), true);
+    assert.equal(Object.isFrozen(prepared.options), true);
+    assert.equal(Object.isFrozen(prepared.provided), true);
+    assert.equal(Object.isFrozen(prepared.positionals), true);
+    assert.equal(Object.isFrozen(prepared.command.path), true);
+    assert.equal(Object.isFrozen(prepared.command.options.raw), true);
+    await assert.rejects(b.run(prepared, undefined), /prepared by this registry/);
+    await assert.rejects(
+      runPreparedCommand(b.registry, prepared, undefined),
+      /prepared by this registry/
+    );
+    // @ts-expect-error Copying a prepared command loses its registry identity.
+    await assert.rejects(a.run({ ...prepared }, undefined), /prepared by this registry/);
+    await assert.rejects(
+      // @ts-expect-error Replacing the options cannot produce a prepared command.
+      a.run({ ...prepared, options: { raw: false } }, undefined),
+      /prepared by this registry/
+    );
+    assert.equal(handled, 0);
+    await a.run(prepared, undefined);
+    assert.equal(handled, 1);
+  });
+
+  test('binds definitions to a builder and snapshots route and schema inputs', async () => {
+    type Types = { context: undefined; metadata: string; result: string };
+    const a = createCommand.withTypes<Types>({ metadataRequired: true });
+    const b = createCommand.withTypes<Types>({ metadataRequired: true });
+    const path: [string] = ['status'];
+    const options = { format: { type: 'string' as const, default: 'table' } };
+    const status = a.define({
+      path,
+      options,
+      metadata: 'status',
+      handle(input) {
+        return input.options.format;
+      }
+    });
+
+    path[0] = 'other';
+    options.format.default = 'json';
+    const definitions = [status];
+    const commands = a.registry(definitions);
+
+    definitions.pop();
+    assert.deepEqual(commands.names, ['status']);
+    assert.equal(await commands.runFromArgs(['status'], undefined), 'table');
+    assert.throws(() => b.registry([status]), /from this builder/);
+    assert.throws(() => b.run(status, ['status'], undefined), /from this builder/);
+    assert.throws(() => Reflect.apply(a.define, a, [
+      { path: ['x'], options: {}, handle() {} }
+    ]), /metadata/);
+    assert.throws(() => Reflect.apply(createCommands, undefined, [
+      [{ path: ['x'], options: {}, handle() {} }]
+    ]), /created by define/);
+  });
+
+  test('resolves per-invocation metadata after preparation and before execution', async () => {
+    type Types = {
+      context: undefined;
+      result: string;
+      metadata: { resources: readonly ('db' | 'sdk')[] };
+    };
+    const builder = createCommand.withTypes<Types>({ metadataRequired: true });
+    const jobs = builder.define({
+      path: ['jobs'],
+      options: { sync: { type: 'boolean' } },
+      metadata: { resources: ['db'] },
+      async prepare({ options }) {
+        return { sync: options.sync === true };
+      }
+    }, {
+      async resolveMetadata(payload, metadata) {
+        return payload.sync ? { resources: ['db', 'sdk'] } : metadata;
+      },
+      handle({ payload }) {
+        return payload.sync ? 'sync' : 'local';
+      }
+    });
+    const registry = builder.registry([jobs]);
+    const sync = await registry.prepare(['jobs', '--sync']);
+    const local = await registry.prepare(['jobs']);
+
+    assert.deepEqual(sync.metadata.resources, ['db', 'sdk']);
+    assert.deepEqual(local.metadata.resources, ['db']);
+    assert.deepEqual(jobs.metadata.resources, ['db']);
+    assert.equal(await registry.run(sync, undefined), 'sync');
+  });
+});
+
+function assertStrictDeclarationTypes(): void {
+  type Types = { context: undefined; result: string; metadata: { owner: string } };
+  const builder = createCommand.withTypes<Types>({ metadataRequired: true });
+  const raw = { path: ['jobs'] as const, options: {}, handle() { return 42; } };
+  const other = defineCommand(raw);
+  const missing = {
+    path: ['jobs'] as const,
+    options: {},
+    metadata: { owner: 'user' },
+    handle({ payload }: { payload: { id: string } }) {
+      return payload.id;
+    }
+  };
+
+  // @ts-expect-error The registry accepts only descriptors from its own builder.
+  builder.registry([raw]);
+  // @ts-expect-error This command lacks the required result and metadata types.
+  builder.registry([other]);
+  // @ts-expect-error Direct execution enforces the same restrictions.
+  void builder.run(other, ['jobs'], undefined);
+  // @ts-expect-error Even an unbound registry requires a command descriptor.
+  createCommands([raw]);
+  // @ts-expect-error A new path requires a new definition.
+  createCommands([{ ...other, path: ['alias'] as const }]);
+  // @ts-expect-error A typed handler payload requires prepare.
+  defineCommand(missing);
+  // @ts-expect-error Bound commands also require prepare for typed payloads.
+  builder.define(missing);
+
+  builder.define({
+    path: ['jobs'],
+    options: {},
+    metadata: { owner: 'jobs' },
+    prepare: () => ({ count: 1 })
+  }, {
+    resolveMetadata(payload) {
+      // @ts-expect-error The payload exposes only fields returned by prepare.
+      void payload.other;
+      return { owner: 'jobs' };
+    },
+    handle: () => 'ok'
+  });
+}
+
+void assertStrictDeclarationTypes;

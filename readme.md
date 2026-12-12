@@ -7,11 +7,13 @@
 
 `icore` is a TypeScript library for building command-line interfaces in [Node.js®](https://nodejs.org/) applications. It helps an application define commands, parse arguments, run the selected command, and write text, table, JSON, or CSV output.
 
-The library provides the shared command-line mechanics. The application provides its API calls, configuration, business rules, help text, and interactive terminal behavior.
+`icore` selects the command, validates input, prepares the invocation, acquires context, runs the handler, delivers output and releases resources. The application supplies the business rules, resource factories, cleanup operations, help text and interactive behavior.
+
+Upgrading from 3.x? See the [4.0 migration guide](docs/migration-4.md).
 
 ## Installation
 
-To use `icore` in your project, run:
+Use Node.js 16.9.0 or later. The bundled type declarations use [`NoInfer`](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-4.html#the-noinfer-utility-type) and require TypeScript 5.4 or later.
 
 ```sh
 npm install icore
@@ -19,7 +21,7 @@ npm install icore
 
 ## Quick Start
 
-Create commands, collect them in a [command registry](https://woodger.org/icore/reference/command-resolution#собрать-объект-из-готовых-определений), and pass the registry to `createTerminalApp()`:
+Define commands, collect them in a registry and pass that registry to `createTerminalApp()`.
 
 ```ts
 import { createCommand, createTerminalApp } from 'icore';
@@ -46,18 +48,21 @@ const commands = command.registry([
   })
 ] as const);
 
-const app = createTerminalApp({ commands });
+const app = createTerminalApp({
+  commands,
+  shortcuts: {
+    help: () => 'Usage: hello [--name NAME] [--uppercase]\n'
+  }
+});
 
 async function main(args: readonly string[]): Promise<void> {
-  process.exitCode = await app.run(args, undefined, {
-    strict: true
-  });
+  process.exitCode = await app.run(args);
 }
 
 void main(process.argv.slice(2));
 ```
 
-After building the application:
+Build the application and try a greeting.
 
 ```console
 $ node dist/cli.js hello
@@ -69,29 +74,28 @@ HELLO, ALICE!
 
 The `options` object describes arguments accepted after `hello`. The `handle` function receives their parsed values.
 
-`app.run(...)` validates the arguments, runs the selected command, formats its result, and writes it to the terminal. With `strict: true`, the command name and any subcommands must come before options: `users get --id 42`.
+Put the complete command path first, as in `users get --id 42`. The registry selects the longest matching path or alias before parsing options. A failure belongs to that path. `app.run(args)` returns a process exit code after the final write and cleanup.
 
-## Choose An API
+## Command lifecycle
 
-| What the application needs | Start with | Example |
-| --- | --- | --- |
-| Run a command immediately | `app.run(...)` | [Quick Start](#quick-start) |
-| Handle global flags or create and close resources | `app.prepare(...)` and `app.commands.run(...)` | [Set Up Command Execution And Cleanup](https://woodger.org/icore/examples/terminal-app) |
-| Define commands and their options | `createCommand()`, `createCommand.withTypes()`, or `createCommands()` | [Define Command Options](https://woodger.org/icore/reference/option-schemas) |
-| Prepare a command before creating application services | `commands.prepare()` and `commands.run()` | [Prepare And Run Commands Yourself](https://woodger.org/icore/examples/custom-command-flow) |
-| Format JSON, table, and CSV with shared fields or separate data | `createPresentation()` for shared fields; `renderJson()`, `renderTextTable()`, or `renderCsv()` for separate data | [Format And Write Output](https://woodger.org/icore/examples/presentation-output) |
-| Write directly to standard output or standard error | `createOutput()` | [Write Output](https://woodger.org/icore/reference/output-writers) |
-| Parse arguments or resolve a command directly | `parseArgv()`, `resolveCommand()`, and related exports | [Direct APIs](https://woodger.org/icore/reference) |
+1. Use `createCommand.withTypes<Bindings>({ metadataRequired: true })` to bind the application context, result and metadata. Declare aliases in `define()` and register the returned descriptors with the same builder.
+2. Pass the original argv to `app.run(args)`. Configure `shortcuts.help` and `shortcuts.version` on the app to handle these flags without opening resources. Shared execution options belong in the command schema.
+3. Use `define({ path, options, handle })` for direct commands. For prepared input use `define(spec, behavior)`. Put `prepare` in the first argument. The second receives the inferred payload in both the handler and the optional `resolveMetadata(payload, metadata)`, in either declaration order.
+4. Acquire application services in `createContext(prepared, scope)`. Register each cleanup with `scope.defer()` as soon as the resource is available.
+5. Choose one handler. `handle` returns text, a presentation result, an async iterable of strings or no output. For a [long-running service](docs/migration-4.md#commands-and-services), `async serve(input, scope)` waits for shutdown and returns no value. Both use the same registry and `app.run(args)`.
+6. The terminal keeps the context open through the final write or service completion, runs cleanups in reverse order and reports any failure through the error policy.
 
-`app.run(args, context)` passes the application's context to the selected handler. When commands in a registry require different context types, TypeScript checks `context` against their union independently of `args`. For example, if `users` requires `userId` and `projects` requires `projectId`, `app.run(['users'], { projectId: 'p42' })` can compile. To check the pairing, first get the selected command with `const prepared = await app.prepare(args)`. Inside `if (isPreparedCommandName(prepared, 'users'))`, `app.runPrepared(prepared, context)` requires the `users` context.
+See the [complete example](docs/migration-4.md#managed-execution) for resource ownership and failure handling.
+
+For a custom host, use `commands.prepare(args)` followed by `commands.run(prepared, context)` on the same registry. A mixed registry requires a context valid for every possible handler. Narrow the prepared command with `isPreparedCommandName` to supply a route-specific context. The host owns output and context cleanup. Direct runners still await `serve` and release its resources.
+
+## Output
+
+Use `createPresentation()` for JSON, table and CSV presentation results. The direct renderers `renderJson`, `renderTextTable` and `renderCsv` produce text. Await `createOutput()` writes when writing outside a handler. The application owns interactive progress, process signals and the content of each message.
 
 ## Errors
 
 `IcoreError` describes invalid command lines and invalid command definitions. Use `isIcoreError(...)` to inspect one and `isUsageError(...)` to identify errors caused by user input. For application-specific input rules, throw `CliUsageError`. The current error types and codes are defined in [the error source files](https://github.com/woodger/icore/tree/main/src/errors).
-
-## Examples
-
-[All examples](https://woodger.org/icore/examples) are grouped by task.
 
 Release history is in [CHANGELOG.md](CHANGELOG.md). Design decisions are in [docs/roadmap.md](docs/roadmap.md).
 

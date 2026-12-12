@@ -1,13 +1,8 @@
 /**
- * The option parser module validates raw option values against declarative
- * primitive option contracts.
+ * Validates option values against a schema, applies defaults and records which options the caller
+ * supplied explicitly.
  *
- * Allowed here:
- * - applying and validating default values;
- * - producing typed option values and user-provided metadata;
- *
- * This file must not contain argv tokenization, command resolution, or
- * application-specific validation rules.
+ * Other modules tokenize arguments and select commands. The application defines its own rules.
  */
 
 import { IcoreError, type IcoreErrorDetails } from '../errors/icore-error';
@@ -28,28 +23,24 @@ type WithoutOptionIdentity<TDetails> = TDetails extends unknown
   ? Omit<TDetails, 'argument' | 'option'>
   : never;
 
-/**
- * Detailed option parsing result with values and user-provided metadata.
- */
+/** Validated option values and information about their source. */
 export type ParseOptionsResult<TSchema extends OptionsSchema> = {
-  /** Parsed values. */
+  /** Validated values, including defaults. */
   options: InferOptions<TSchema>;
-  /** Explicit option presence metadata. */
+  /** Flags indicating which options the caller supplied explicitly. */
   provided: InferProvidedOptions<TSchema>;
 };
 
-/**
- * Detailed option subset parsing result with untouched options for later
- * command-layer validation.
- */
+/** Validated options with the remaining raw values available for later parsing. */
 export type ParseOptionsSubsetResult<TSchema extends OptionsSchema> =
   ParseOptionsResult<TSchema> & {
-    /** Unparsed raw values. */
+    /** Raw values for options outside the supplied schema. */
     rest: Record<string, RawOptionValue>;
   };
 
 /**
- * Validates raw option values against a declarative option schema.
+ * Applies the schema and rejects unknown options, invalid values and missing required options that
+ * have no default.
  */
 export function parseOptions<const TSchema extends OptionsSchema>(
   schema: TSchema,
@@ -59,8 +50,7 @@ export function parseOptions<const TSchema extends OptionsSchema>(
 }
 
 /**
- * Validates raw option values and returns parsed values with user-provided
- * metadata.
+ * Distinguishes explicit values from defaults. Only own properties of the schema and input count.
  */
 export function parseOptionsDetailed<const TSchema extends OptionsSchema>(
   schema: TSchema,
@@ -111,10 +101,7 @@ export function parseOptionsDetailed<const TSchema extends OptionsSchema>(
   };
 }
 
-/**
- * Validates only raw option values known by the given schema and leaves the
- * remaining raw options untouched.
- */
+/** Validates options in the schema and preserves the remaining names and values unchanged. */
 export function parseOptionsSubsetDetailed<const TSchema extends OptionsSchema>(
   schema: TSchema,
   values: Record<string, RawOptionValue>
@@ -137,6 +124,7 @@ export function parseOptionsSubsetDetailed<const TSchema extends OptionsSchema>(
   };
 }
 
+/** Selects the validator for the declared option type. */
 function parseOptionValue(
   name: string,
   definition: OptionDefinition,
@@ -153,10 +141,8 @@ function parseOptionValue(
   return parseNumberOption(name, definition, value);
 }
 
-function parseDefaultOptionValue(
-  name: string,
-  definition: OptionDefinition
-): unknown {
+/** Checks the default without parsing it as text and reports invalid defaults as schema errors. */
+function parseDefaultOptionValue(name: string, definition: OptionDefinition): unknown {
   const value = definition.default;
 
   if (definition.type === 'string') {
@@ -186,11 +172,8 @@ function parseDefaultOptionValue(
   return value;
 }
 
-function parseStringOption(
-  name: string,
-  definition: StringOption,
-  value: RawOptionValue
-): string {
+/** Rejects blank strings and preserves whitespace in valid values. */
+function parseStringOption(name: string, definition: StringOption, value: RawOptionValue): string {
   if (typeof value !== 'string' || value.trim() === '') {
     throw createExpectedOptionTypeError(name, 'string', value);
   }
@@ -200,6 +183,7 @@ function parseStringOption(
   return value;
 }
 
+/** Accepts only booleans and enforces any restriction on negated flags. */
 function parseBooleanOption(
   name: string,
   definition: BooleanOption,
@@ -224,11 +208,8 @@ function parseBooleanOption(
   throw createExpectedOptionTypeError(name, 'boolean flag', value);
 }
 
-function parseNumberOption(
-  name: string,
-  definition: NumberOption,
-  value: RawOptionValue
-): number {
+/** Checks decimal syntax before conversion to exclude other formats accepted by Number(). */
+function parseNumberOption(name: string, definition: NumberOption, value: RawOptionValue): number {
   if (typeof value !== 'string' || value.trim() === '') {
     throw createExpectedOptionTypeError(name, 'number', value);
   }
@@ -243,22 +224,33 @@ function parseNumberOption(
     throw createExpectedOptionTypeError(name, 'number', value);
   }
 
-  validateNumberConstraints(name, definition, parsed);
+  validateNumberConstraints(name, definition, parsed, 'value', value);
 
   return parsed;
 }
 
+/**
+ * Checks the integer requirement, inclusive bounds and allowed values in order. The source of the
+ * value determines the error category.
+ */
 function validateNumberConstraints(
   name: string,
   definition: NumberOption,
   parsed: number,
-  source: OptionValueSource = 'value'
+  source: OptionValueSource,
+  raw?: string
 ): void {
-  if (definition.integer === true && !Number.isInteger(parsed)) {
+  // Number() can round a fraction to a safe integer, so check the original text too.
+  if (
+    definition.integer === true
+    && (!Number.isSafeInteger(parsed) || (raw !== undefined && /\.\d*[1-9]/.test(raw)))
+  ) {
+    const message = `Expected '--${name}' as a safe integer`;
+
     if (source === 'default') {
       throw createInvalidOptionDefaultError(
         name,
-        `Expected '--${name}' as integer`,
+        message,
         {
           expected: 'integer',
           value: parsed
@@ -268,10 +260,10 @@ function validateNumberConstraints(
 
     throw createInvalidOptionTypeError(
       name,
-      `Expected '--${name}' as integer`,
+      message,
       {
         expected: 'integer',
-        value: parsed
+        value: raw ?? parsed
       }
     );
   }
@@ -331,6 +323,7 @@ function validateNumberConstraints(
   assertChoice(name, definition.choices, parsed, source);
 }
 
+/** Checks membership in the list of choices without coercing the value. */
 function assertChoice<TValue extends string | number>(
   name: string,
   choices: readonly TValue[] | undefined,
@@ -358,9 +351,8 @@ function assertChoice<TValue extends string | number>(
   throw createInvalidOptionChoiceError(name, choices, value, message);
 }
 
-function createUnexpectedArgumentError(
-  name: string
-): IcoreError<'UNEXPECTED_ARGUMENT'> {
+/** Preserves the name of the option missing from the command schema. */
+function createUnexpectedArgumentError(name: string): IcoreError<'UNEXPECTED_ARGUMENT'> {
   return new IcoreError(
     'UNEXPECTED_ARGUMENT',
     `Unexpected argument '--${name}'`,
@@ -372,6 +364,7 @@ function createUnexpectedArgumentError(
   );
 }
 
+/** Identifies the missing required option. */
 function createExpectedRequiredArgumentError(
   name: string
 ): IcoreError<'EXPECTED_REQUIRED_ARGUMENT'> {
@@ -386,6 +379,7 @@ function createExpectedRequiredArgumentError(
   );
 }
 
+/** Records the supplied value and the expected option type. */
 function createExpectedOptionTypeError(
   name: string,
   expected: 'string' | 'boolean flag' | 'number',
@@ -401,6 +395,7 @@ function createExpectedOptionTypeError(
   );
 }
 
+/** Reports a default of the wrong type as a schema error. */
 function createExpectedDefaultError(
   name: string,
   expected: 'string' | 'boolean' | 'number',
@@ -416,6 +411,7 @@ function createExpectedDefaultError(
   );
 }
 
+/** Adds the full argument name and schema key to the details of the failed constraint. */
 function createInvalidOptionTypeError(
   name: string,
   message: string,
@@ -432,6 +428,7 @@ function createInvalidOptionTypeError(
   );
 }
 
+/** Reports the allowed choices alongside the rejected value. */
 function createInvalidOptionChoiceError<TValue extends string | number>(
   name: string,
   choices: readonly TValue[],
@@ -450,6 +447,7 @@ function createInvalidOptionChoiceError<TValue extends string | number>(
   );
 }
 
+/** Associates an invalid default with its option in the schema. */
 function createInvalidOptionDefaultError(
   name: string,
   message: string,

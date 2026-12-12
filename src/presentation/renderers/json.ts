@@ -1,20 +1,12 @@
 /**
- * The JSON renderer module converts terminal presentation values to formatted
- * JSON text.
+ * Serializes a prepared value as indented JSON with a trailing newline.
  *
- * Allowed here:
- * - generic JSON stringification for already prepared values;
- *
- * This file must not contain domain-specific scalar formatting.
+ * The caller converts application-specific types before serialization.
  */
 
 const jsonIndentationSpaces = 2;
 
-/**
- * Renders an already prepared value as pretty JSON with a trailing newline.
- *
- * Throws when the value has no top-level JSON representation.
- */
+/** Throws for an unsupported top-level value and propagates JSON serialization errors. */
 export function renderJson(value: unknown): string {
   const json = JSON.stringify(value, null, jsonIndentationSpaces);
 

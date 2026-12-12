@@ -1,25 +1,17 @@
 /**
- * The CSV renderer module converts generic CSV rows to terminal text.
+ * Renders prepared rows as CSV, separating fields with commas and escaping special characters.
  *
- * Allowed here:
- * - CSV row joining;
- * - CSV cell escaping for comma, quote, carriage return, and newline values;
- *
- * This file must not contain application report mapping.
+ * The caller chooses the columns and maps application data to cells.
  */
 
 import type { CsvCell, CsvRow } from '../view';
 
-/**
- * Renders one CSV row while escaping cells that require quoting.
- */
+/** Renders a single CSV row without a trailing newline. */
 export function renderCsvRow(values: CsvRow): string {
   return values.map(renderCsvValue).join(',');
 }
 
-/**
- * Renders CSV rows with the trailing newline expected by terminal output.
- */
+/** Appends a newline after the last row. An empty input produces an empty string. */
 export function renderCsv(rows: readonly CsvRow[]): string {
   if (rows.length === 0) {
     return '';
@@ -28,6 +20,7 @@ export function renderCsv(rows: readonly CsvRow[]): string {
   return `${rows.map(renderCsvRow).join('\n')}\n`;
 }
 
+/** Quotes fields containing commas, quotes or line breaks and doubles embedded quotes. */
 function renderCsvValue(value: CsvCell): string {
   const text = String(value);
 

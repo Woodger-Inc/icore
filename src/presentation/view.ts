@@ -1,63 +1,57 @@
 /**
- * The presentation view module defines generic terminal view models.
+ * Defines and creates views of command results independently of the output format.
  *
- * Allowed here:
- * - JSON-like record views;
- * - explicit table and CSV views;
- * - text and empty terminal result views;
- *
- * This file must not contain renderer implementation or application report
- * mapping.
+ * The application maps domain data to a view. Rendering and writing the text happen later.
  */
 
-/** Primitive CSV cell value; rendering converts numbers and booleans to text. */
+/** CSV rendering converts numbers and booleans to text. */
 export type CsvCell = string | number | boolean;
 
-/** Ordered, readonly cells for one CSV row, including caller-supplied headers. */
+/** The ordered cells of a CSV row, including a header row. */
 export type CsvRow = readonly CsvCell[];
 
-/** Preformatted string cells for one row of an aligned text table. */
+/** Preformatted cells of a single text table row. */
 export type TextTableRow = readonly string[];
 
-/** Readonly named fields projected to table, CSV, or JSON output. */
+/** Named fields for table, CSV or JSON output. */
 export type PresentationRecord = Readonly<Record<string, unknown>>;
 
-/** Presentation result that produces no terminal text in any format. */
+/** An empty result produces no text in any format. */
 export type EmptyPresentationView = {
   type: 'empty';
 };
 
-/** Ready terminal text emitted unchanged in every presentation format. */
+/** Preformatted text passes through unchanged in every format. */
 export type TextPresentationView = {
   type: 'text';
   value: string;
 };
 
-/** One record, or null, rendered as named fields or JSON according to the format. */
+/** A single record or null for rendering in the selected format. */
 export type RecordPresentationView = {
   type: 'record';
   value: PresentationRecord | null;
 };
 
-/** Readonly record list whose fields determine table and CSV columns. */
+/** Records whose fields determine the table or CSV columns. */
 export type RecordsPresentationView = {
   type: 'records';
   value: readonly PresentationRecord[];
 };
 
-/** Explicit rows of prepared text cells, without automatic record projection. */
+/** Table rows with text cells in a predefined order. */
 export type TablePresentationView = {
   type: 'table';
   rows: readonly TextTableRow[];
 };
 
-/** Explicit rows of scalar CSV cells, without automatic record projection. */
+/** CSV rows that preserve cell order and primitive types. */
 export type CsvPresentationView = {
   type: 'csv';
   rows: readonly CsvRow[];
 };
 
-/** Supported presentation variants, discriminated by their `type` field. */
+/** The type field distinguishes the supported views. */
 export type PresentationView =
   | EmptyPresentationView
   | TextPresentationView
@@ -66,59 +60,63 @@ export type PresentationView =
   | TablePresentationView
   | CsvPresentationView;
 
-/** Public command-result alias for any supported presentation view. */
+/** A command result expressed as one of the supported views. */
 export type PresentationResult = PresentationView;
 
-/** Creates presentation views while leaving format selection to rendering. */
+/** Creates views before the output format is selected. */
 export type PresentationViewFactory = {
-  /** No output. */
+  /** Indicates that the command produces no output. */
   empty(): EmptyPresentationView;
-  /** Ready terminal text. */
+  /** Preserves preformatted text, including line breaks. */
   text(value: string): TextPresentationView;
-  /** One generic record. */
+  /** Accepts a single record or null. */
   record(value: PresentationRecord | null): RecordPresentationView;
-  /** Generic records. */
+  /** Accepts records that may have different sets of fields. */
   records(value: readonly PresentationRecord[]): RecordsPresentationView;
-  /** Prepared text rows. */
+  /** Preserves the prepared table rows. */
   table(rows: readonly TextTableRow[]): TablePresentationView;
-  /** CSV scalar rows. */
+  /** Preserves the CSV rows, including any supplied header. */
   csv(rows: readonly CsvRow[]): CsvPresentationView;
 };
 
-/**
- * Creates view-model factory methods without binding them to an output format.
- */
+/** Creates a factory that retains the supplied data until rendering. */
 export function createPresentationViewFactory(): PresentationViewFactory {
   return {
+    /** Suppresses output in every format. */
     empty() {
       return {
         type: 'empty'
       };
     },
+    /** Leaves formatting and any trailing newline to the caller. */
     text(value) {
       return {
         type: 'text',
         value
       };
     },
+    /** Preserves the distinction between a missing record (null) and a record with no fields. */
     record(value) {
       return {
         type: 'record',
         value
       };
     },
+    /** Defers the choice of shared columns until the output format is known. */
     records(value) {
       return {
         type: 'records',
         value
       };
     },
+    /** Keeps the column order specified by the caller. */
     table(rows) {
       return {
         type: 'table',
         rows
       };
     },
+    /** Preserves the original cell types until rendering in the selected format. */
     csv(rows) {
       return {
         type: 'csv',

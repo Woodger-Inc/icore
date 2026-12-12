@@ -1,15 +1,8 @@
 /**
- * The error module defines machine-readable errors emitted by CLI mechanics.
+ * Defines CLI error codes, categories and required details. The constructor and type guards
+ * validate details against the code, even for errors from another copy of the package.
  *
- * Allowed here:
- * - defining stable error codes;
- * - correlating error codes with structured details;
- * - preserving human-readable messages on Error instances;
- * - carrying structured details for application-level handling;
- * - narrowing unknown errors by their stable codes;
- * - recognizing compatible errors from another physical package copy;
- *
- * This file must not contain parser, validator, or command resolution logic.
+ * The calling modules parse arguments, validate option values and resolve commands.
  */
 
 type OptionIdentityDetails = {
@@ -64,7 +57,7 @@ type InvalidOptionTypeDetails = OptionIdentityDetails & (
   }
   | {
     expected: 'integer';
-    value: number;
+    value: string | number;
   }
   | {
     expected: 'minimum';
@@ -104,7 +97,7 @@ type InvalidOptionDefaultDetails = OptionIdentityDetails & (
   }
 );
 
-/** Structured details protocol keyed by every stable `IcoreError` code. */
+/** Maps each error code to its required details. */
 export type IcoreErrorDetailsMap = {
   UNKNOWN_COMMAND: UnknownCommandDetails;
   UNEXPECTED_ARGUMENT: UnexpectedArgumentDetails;
@@ -134,22 +127,19 @@ export type IcoreErrorDetailsMap = {
   };
 };
 
-/** Stable machine-readable error code for `icore` CLI mechanics errors. */
+/** A stable code that applications can handle without parsing the message. */
 export type IcoreErrorCode = keyof IcoreErrorDetailsMap;
 
-/** Structured details for one exact `IcoreError` code. */
+/** The detail fields associated with the selected error code. */
 export type IcoreErrorDetails<TCode extends IcoreErrorCode> =
   Readonly<IcoreErrorDetailsMap[TCode]>;
 
-/**
- * Stable category for distinguishing user input failures from invalid command
- * or option definitions.
- */
+/** Distinguishes usage errors from errors in command or option definitions. */
 export type IcoreErrorCategory = 'usage' | 'definition';
 
 type DetailsRecord = Readonly<Record<string, unknown>>;
 
-/** Distributed union preserving the correlation between code and details. */
+/** Narrowing this union by code also narrows the type of the error details. */
 export type AnyIcoreError = {
   [TCode in IcoreErrorCode]: IcoreError<TCode>;
 }[IcoreErrorCode];
@@ -170,26 +160,29 @@ const icoreErrorCategoryByCode = {
 
 const icoreErrorBrand = Symbol.for('icore.error.IcoreError.v1');
 
-/**
- * Error thrown by `icore` for CLI parsing, option validation, command
- * resolution, and schema configuration failures.
- */
+type ErrorArguments<TCode extends IcoreErrorCode> = {
+  [K in TCode]: [code: K, message: string, details: IcoreErrorDetails<K>]
+}[TCode];
+
+/** Reports failures in argument parsing, command resolution, option validation or schema setup. */
 export class IcoreError<
   TCode extends IcoreErrorCode = IcoreErrorCode
 > extends Error {
-  /** Stable machine-readable code. */
+  /** Machine-readable error code. */
   readonly code: TCode;
-  /** Stable high-level error category. */
+  /** Category determined by the error code. */
   readonly category: typeof icoreErrorCategoryByCode[TCode];
-  /** Structured error details. */
+  /** Structured details for programmatic error handling. */
   readonly details: IcoreErrorDetails<TCode>;
 
-  constructor(
-    code: TCode,
-    message: string,
-    details: IcoreErrorDetails<TCode>
-  ) {
+  /** Rejects unknown codes and mismatched details before applying the shared brand. */
+  constructor(...args: ErrorArguments<TCode>) {
+    const [code, message, details] = args;
     super(message);
+
+    if (!IcoreError.isIcoreErrorCode(code) || !validDetails(code, details)) {
+      throw new TypeError('Invalid icore error code or details');
+    }
 
     this.name = 'IcoreError';
     this.code = code;
@@ -201,16 +194,12 @@ export class IcoreError<
     Object.setPrototypeOf(this, new.target.prototype);
   }
 
-  /** Recognizes compatible errors and optionally checks one exact error code. */
+  /** Checks the identity of the error and validates its details against the code. */
   static is(error: unknown): error is AnyIcoreError;
-  static is<TCode extends IcoreErrorCode>(
-    error: unknown,
-    code: TCode
-  ): error is IcoreError<TCode>;
-  static is(
-    error: unknown,
-    code?: IcoreErrorCode
-  ): error is AnyIcoreError {
+  /** Narrows the details to the variant for the specified code. */
+  static is<TCode extends IcoreErrorCode>(error: unknown, code: TCode): error is IcoreError<TCode>;
+  /** Returns false if reading properties on an unfamiliar object throws. */
+  static is(error: unknown, code?: IcoreErrorCode): error is AnyIcoreError {
     try {
       if (!IcoreError.hasIcoreErrorIdentity(error)) {
         return false;
@@ -226,16 +215,15 @@ export class IcoreError<
         return false;
       }
 
-      return IcoreError.isDetailsRecord(error['details']);
+      return validDetails(errorCode, error['details']);
     }
     catch {
       return false;
     }
   }
 
-  private static hasIcoreErrorIdentity(
-    error: unknown
-  ): error is Error & DetailsRecord {
+  /** Recognizes errors from another package copy by the instance's own brand. */
+  private static hasIcoreErrorIdentity(error: unknown): error is Error & DetailsRecord {
     if (!(error instanceof Error) || !IcoreError.isDetailsRecord(error)) {
       return false;
     }
@@ -254,37 +242,129 @@ export class IcoreError<
     return false;
   }
 
+  /** Accepts only codes with a defined category. */
   private static isIcoreErrorCode(value: unknown): value is IcoreErrorCode {
     return typeof value === 'string'
       && IcoreError.ownsProperty(icoreErrorCategoryByCode, value);
   }
 
+  /** Requires an object with named fields and excludes arrays and null. */
   private static isDetailsRecord(value: unknown): value is DetailsRecord {
     return typeof value === 'object'
       && value !== null
       && !Array.isArray(value);
   }
 
+  /** Checks that the brand or code is an own property of the object. */
   private static ownsProperty(value: object, key: PropertyKey): boolean {
     return Object.hasOwn(value, key);
   }
 }
 
-/**
- * Checks whether an unknown value is any compatible `IcoreError`, including
- * errors created by another physical copy in the same JavaScript realm.
- */
+/** Recognizes compatible errors across copies of the package in the same JavaScript realm. */
 export function isIcoreError(error: unknown): error is AnyIcoreError;
-/** Checks and narrows an unknown value to one exact `IcoreError` code. */
+/** Checks the specified code and narrows the associated details. */
 export function isIcoreError<TCode extends IcoreErrorCode>(
   error: unknown,
   code: TCode
 ): error is IcoreError<TCode>;
-export function isIcoreError(
-  error: unknown,
-  code?: IcoreErrorCode
-): error is AnyIcoreError {
+/** Keeps the full error union when the caller omits the code. */
+export function isIcoreError(error: unknown, code?: IcoreErrorCode): error is AnyIcoreError {
   return code === undefined
     ? IcoreError.is(error)
     : IcoreError.is(error, code);
+}
+
+/** Accepts strings and numbers as choice values. */
+function isScalar(value: unknown): value is number | string {
+  return typeof value === 'number' || typeof value === 'string';
+}
+
+/** Checks the array and every element before narrowing the error type. */
+function isList(value: unknown, accepts: (item: unknown) => boolean): boolean {
+  if (!Array.isArray(value)) {
+    return false;
+  }
+
+  // Array.every skips holes. Iteration also checks missing elements.
+  for (const item of value as unknown[]) {
+    if (!accepts(item)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+/** Checks for a string without coercing the value. */
+function isString(value: unknown): value is string {
+  return typeof value === 'string';
+}
+
+/** Checks the required fields for the selected variant during construction and type narrowing. */
+function validDetails(code: IcoreErrorCode, input: unknown): boolean {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    return false;
+  }
+
+  const details = input as DetailsRecord;
+  const { command, option, argument, reason, expected, value } = details;
+  const identity = isString(argument) && isString(option);
+
+  switch (code) {
+    case 'UNKNOWN_COMMAND':
+      return isString(command) && isList(details['positionals'], isString)
+        && (reason === 'unresolved'
+          || (reason === 'path-mismatch' && isList(details['path'], isString)));
+    case 'UNEXPECTED_ARGUMENT':
+      return isString(argument) && (
+        reason === 'malformed-option' || reason === 'option-before-command'
+        || (reason === 'unknown-option' && identity)
+      );
+    case 'DUPLICATE_ARGUMENT':
+      return identity;
+    case 'EXPECTED_REQUIRED_ARGUMENT':
+      return (reason === 'option' && identity)
+        || (reason === 'positional' && isString(argument) && isString(details['positional']));
+    case 'UNEXPECTED_POSITIONAL':
+      return isString(command) && isString(details['positional'])
+        && isList(details['positionals'], isString)
+        && (!('matchedPath' in details) || isList(details['matchedPath'], isString));
+    case 'INVALID_OPTION_ALIAS':
+      return identity && Object.hasOwn(details, 'alias');
+    case 'DUPLICATE_ALIAS':
+      return isString(argument) && isString(details['alias']);
+    case 'DUPLICATE_COMMAND':
+      return isString(command);
+    case 'INVALID_OPTION_CHOICE':
+      return identity && isScalar(value) && isList(details['choices'], isScalar);
+    case 'INVALID_OPTION_TYPE':
+    case 'INVALID_OPTION_DEFAULT': {
+      if (!identity || !Object.hasOwn(details, 'value')) {
+        return false;
+      }
+
+      const isDefault = code === 'INVALID_OPTION_DEFAULT';
+
+      switch (expected) {
+        case 'number':
+        case 'string':
+          return true;
+        case 'boolean':
+          return isDefault;
+        case 'boolean flag':
+          return !isDefault;
+        case 'choice':
+          return isDefault && isScalar(value) && isList(details['choices'], isScalar);
+        case 'integer':
+          return typeof value === 'number' || (!isDefault && isString(value));
+        case 'minimum':
+          return typeof value === 'number' && typeof details['min'] === 'number';
+        case 'maximum':
+          return typeof value === 'number' && typeof details['max'] === 'number';
+        default:
+          return false;
+      }
+    }
+  }
 }

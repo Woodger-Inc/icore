@@ -1,14 +1,7 @@
 /**
- * The presentation facade exposes reusable terminal view and rendering
- * mechanics as a small semantic surface.
+ * Combines a view factory with renderers for JSON, CSV and text tables.
  *
- * Allowed here:
- * - creating presentation view factories;
- * - wiring generic JSON, CSV, and text table renderers;
- * - exposing a single `render` method for terminal app composition;
- *
- * This file must not contain application report mapping, command execution, or
- * stdout/stderr delivery.
+ * The application defines the data structure. The terminal runs commands and writes their output.
  */
 
 import { presentationFormats, type PresentationFormat } from './format-options';
@@ -24,23 +17,28 @@ import {
   type TextTableRow
 } from './view';
 
-/** Direct JSON, text-table, and CSV renderers for caller-prepared data. */
+/** Renderers for data prepared by the application. */
 export type PresentationRenderers = {
   json: {
+    /** Serializes the entire value, including nested structures. */
     render(value: unknown): string;
   };
   table: {
+    /** Aligns preformatted text cells by column. */
     render(rows: readonly TextTableRow[]): string;
   };
   csv: {
+    /** Renders a document with a newline after the last row. */
     render(rows: readonly CsvRow[]): string;
+    /** Renders a single CSV row without a trailing newline. */
     renderRow(row: CsvRow): string;
   };
 };
 
-/** Presentation facade combining view creation, format selection, and direct renderers. */
+/** A single interface for creating views and selecting the output format. */
 export type Presentation = PresentationViewFactory & {
   formats: typeof presentationFormats;
+  /** Chooses a renderer based on the result type and requested format. */
   render(result: PresentationResult, format?: PresentationFormat): string;
   renderers: PresentationRenderers;
 };
@@ -48,10 +46,8 @@ export type Presentation = PresentationViewFactory & {
 export type { PresentationResult } from './view';
 
 /**
- * Creates the presentation facade used by terminal applications.
- *
- * The facade owns generic rendering mechanics only; callers still map their
- * domain objects to presentation views.
+ * Creates presentation tools for the terminal. The application selects the fields and maps domain
+ * data to a suitable view.
  */
 export function createPresentation(): Presentation {
   const viewFactory = createPresentationViewFactory();

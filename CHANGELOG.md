@@ -10,6 +10,40 @@ Version boundaries from `1.0.12` through `1.0.19` were checked against npm `gitH
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-12
+
+See the [migration guide](docs/migration-4.md) for the new declaration and execution contracts.
+
+### Removed
+
+- Removed the `CommandResolutionOptions` type and the `strict` flag. All commands now require the full path before options.
+- Removed the context argument from `app.run` and `app.runPrepared`. Supply a `createContext` factory when constructing the terminal app.
+
+### Changed
+
+- Type declarations now use `NoInfer` and require TypeScript 5.4 or later.
+- Select the longest command path before parsing options. Validation failures stay with that path.
+- Register opaque command descriptors. Bound registries and direct runners accept only descriptors from their builder. Pass `metadataRequired` to the builder at runtime.
+- Bind terminal dependencies at construction. The public app interface, registry lists, paths, aliases and option schemas are read-only in TypeScript and at runtime.
+- Use `define(spec, behavior)` for prepared commands. The first argument produces the payload and the second consumes it. Definitions without preparation keep the single-argument form.
+- Require the payload producer and validate the issuing registry on every prepared execution. The low-level `runPreparedCommand` takes the registry first.
+- Terminal handlers return supported output only. Mixed command registries require a common context until narrowed.
+- Enforce safe integers and reject decimal fractions that would round to integers. Invalid integer input retains its original text in structured details.
+- Updated the development toolchain to `@types/node` 26.6.12, FWA 2.1.6, and Oxlint 1.97.0.
+
+### Added
+
+- Infer the prepared payload for `resolveMetadata` and the handler in either declaration order.
+- Register long-running services with `serve(input, scope)` alongside ordinary commands. All runners await service completion and release service resources before context dependencies.
+- Dispatch configured help and version shortcuts in the same parse as command options.
+- Register cleanup through `scope.defer()`. Report acquisition and cleanup failures with their own phases and preserve the primary failure during cleanup.
+
+### Fixed
+
+- Await Node writable callbacks as well as backpressure and reject writes to failed streams.
+- Check code-specific error details at construction and in error guards, including errors from another package copy.
+- Reject missing path and alias segments at definition time so that an incomplete route cannot shadow a shorter command.
+
 ## [3.0.2] - 2026-12-02
 
 ### Changed
@@ -442,6 +476,7 @@ Version boundaries from `1.0.12` through `1.0.19` were checked against npm `gitH
 - Detailed changelog entries were not maintained for these releases.
 
 [Unreleased]: https://github.com/woodger/icore/commits/develop
+[4.0.0]: https://www.npmjs.com/package/icore/v/4.0.0
 [3.0.2]: https://www.npmjs.com/package/icore/v/3.0.2
 [3.0.1]: https://www.npmjs.com/package/icore/v/3.0.1
 [3.0.0]: https://www.npmjs.com/package/icore/v/3.0.0
