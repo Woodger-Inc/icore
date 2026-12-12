@@ -80,13 +80,14 @@ Put the complete command path first, as in `users get --id 42`. The registry sel
 
 1. Use `createCommand.withTypes<Bindings>({ metadataRequired: true })` to bind the application context, result and metadata. Declare aliases in `define()` and register the returned descriptors with the same builder.
 2. Pass the original argv to `app.run(args)`. Configure `shortcuts.help` and `shortcuts.version` on the app to handle these flags without opening resources. Shared execution options belong in the command schema.
-3. Use `prepare` for application input checks and for constructing a typed payload. Use `resolveMetadata(payload, metadata)` to choose per-invocation resource requirements.
+3. Use `define({ path, options, handle })` for direct commands. For prepared input use `define(spec, behavior)`. Put `prepare` in the first argument. The second receives the inferred payload in both the handler and the optional `resolveMetadata(payload, metadata)`, in either declaration order.
 4. Acquire application services in `createContext(prepared, scope)`. Register each cleanup with `scope.defer()` as soon as the resource is available.
-5. Return text, a presentation result, an async iterable of strings or no output. The terminal keeps the context open through the final write, runs cleanups in reverse order and reports any failure through the error policy.
+5. Choose one handler. `handle` returns text, a presentation result, an async iterable of strings or no output. For a [long-running service](docs/migration-4.md#commands-and-services), `async serve(input, scope)` waits for shutdown and returns no value. Both use the same registry and `app.run(args)`.
+6. The terminal keeps the context open through the final write or service completion, runs cleanups in reverse order and reports any failure through the error policy.
 
 See the [complete example](docs/migration-4.md#managed-execution) for resource ownership and failure handling.
 
-For a custom host, use `commands.prepare(args)` followed by `commands.run(prepared, context)` on the same registry. A mixed registry requires a context valid for every possible handler. Narrow the prepared command with `isPreparedCommandName` to supply a route-specific context. The host owns delivery and cleanup when using this lower-level API.
+For a custom host, use `commands.prepare(args)` followed by `commands.run(prepared, context)` on the same registry. A mixed registry requires a context valid for every possible handler. Narrow the prepared command with `isPreparedCommandName` to supply a route-specific context. The host owns output and context cleanup. Direct runners still await `serve` and release its resources.
 
 ## Output
 

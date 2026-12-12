@@ -25,6 +25,7 @@ See the [migration guide](docs/migration-4.md) for the new declaration and execu
 - Select the longest command path before parsing options. Validation failures stay with that path.
 - Register opaque command descriptors. Bound registries and direct runners accept only descriptors from their builder. Pass `metadataRequired` to the builder at runtime.
 - Bind terminal dependencies at construction. The public app interface, registry lists, paths, aliases and option schemas are read-only in TypeScript and at runtime.
+- Use `define(spec, behavior)` for prepared commands. The first argument produces the payload and the second consumes it. Definitions without preparation keep the single-argument form.
 - Require the payload producer and validate the issuing registry on every prepared execution. The low-level `runPreparedCommand` takes the registry first.
 - Terminal handlers return supported output only. Mixed command registries require a common context until narrowed.
 - Enforce safe integers and reject decimal fractions that would round to integers. Invalid integer input retains its original text in structured details.
@@ -32,7 +33,8 @@ See the [migration guide](docs/migration-4.md) for the new declaration and execu
 
 ### Added
 
-- Resolve invocation metadata from the prepared payload.
+- Infer the prepared payload for `resolveMetadata` and the handler in either declaration order.
+- Register long-running services with `serve(input, scope)` alongside ordinary commands. All runners await service completion and release service resources before context dependencies.
 - Dispatch configured help and version shortcuts in the same parse as command options.
 - Register cleanup through `scope.defer()`. Report acquisition and cleanup failures with their own phases and preserve the primary failure during cleanup.
 

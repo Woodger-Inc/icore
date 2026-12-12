@@ -23,7 +23,8 @@ export const list = builder.define({
   aliases: [['ls']],
   metadata: { resources: ['store'] },
   options: { limit: { type: 'number', integer: true, default: 5 } },
-  prepare: ({ options }) => ({ limit: options.limit }),
+  prepare: ({ options }) => ({ limit: options.limit })
+}, {
   handle: ({ context, payload }) => `${context.id}/${payload.limit}`
 });
 
@@ -79,3 +80,65 @@ async function assertMixedRegistryTypes(): Promise<void> {
 }
 
 void assertMixedRegistryTypes;
+
+function assertPreparedHookTypes(): void {
+  const users = builder.define({
+    prepare({ options }) {
+      return { id: options.id, active: true };
+    },
+    path: ['users'],
+    options: { id: { type: 'number', required: true } },
+    metadata: { resources: [] }
+  }, {
+    handle({ payload, context }) {
+      const id: number = payload.id;
+
+      // @ts-expect-error The handler cannot read fields that prepare did not return.
+      void payload.missing;
+      return payload.active ? context.id : String(id);
+    },
+    resolveMetadata(payload: { id: number }, metadata) {
+      return payload.id > 0 ? metadata : { resources: [] };
+    }
+  });
+  const other = defineCommand({
+    path: ['orders'],
+    options: { limit: { type: 'number', default: 10 } },
+    metadata: { resource: 'store' },
+    async prepare({ options }) {
+      return { limit: options.limit };
+    }
+  }, {
+    async resolveMetadata(payload, metadata) {
+      // @ts-expect-error The resolver receives the awaited payload.
+      void payload.then;
+      return { resource: metadata?.resource ?? payload.limit.toFixed() };
+    },
+    handle({ payload }) {
+      return payload.limit;
+    }
+  });
+  const spec = {
+    path: ['jobs'] as const,
+    options: {},
+    metadata: { resources: [] },
+    prepare: () => ({ id: 1 })
+  };
+
+  // @ts-expect-error A metadata resolver cannot change the type supplied by prepare.
+  builder.define(spec, { resolveMetadata: (x: string) => ({ resources: [x] }), handle: () => '' });
+  // @ts-expect-error A handler cannot require a different payload.
+  defineCommand(spec, { handle: ({ payload }: { payload: string }) => payload });
+  // @ts-expect-error A service cannot return a handle.
+  defineCommand(spec, { async serve() { return { close() {} }; } });
+  // @ts-expect-error The builder requires a string result from every command.
+  builder.define(spec, { async serve() {} });
+
+  const valid: typeof users.metadata.resources = ['db'];
+  const numeric: Promise<number> = runCommand(other, ['orders'], undefined);
+
+  void valid;
+  void numeric;
+}
+
+void assertPreparedHookTypes;

@@ -7,6 +7,7 @@
 
 import {
   assertPreparedCommand,
+  executePreparedCommand,
   parseInvocation,
   prepareInvocation,
   type DefinedCommand,
@@ -14,8 +15,8 @@ import {
   type Commands,
   type PreparedCommand
 } from '../command/mechanics';
+import type { OutputAttempt, ResourceScope } from '../command/lifecycle';
 import { CliUsageError } from '../errors/cli-usage-error';
-import { runWithResources, type ResourceScope } from './lifecycle';
 import {
   selectShortcut,
   shortcutOptions,
@@ -46,15 +47,7 @@ export type TerminalCommandOutput =
  * The outcome of an output attempt that bypasses the error policy. A failure preserves the phase
  * and original error. Some output may already have reached stdout.
  */
-export type TerminalOutputAttempt =
-  | {
-    ok: true;
-  }
-  | {
-    ok: false;
-    phase: 'render' | 'write';
-    error: unknown;
-  };
+export type TerminalOutputAttempt = OutputAttempt;
 
 /** The terminal operation in which the failure occurred. */
 export type TerminalErrorPhase =
@@ -161,7 +154,7 @@ export type TerminalApp<
   /** Prepares the command without acquiring resources. Use run for help and version flags. */
   readonly prepare: (args: readonly string[]) => Promise<PreparedCommand<TCommands[number]>>;
   /**
-   * Creates the context, runs the prepared command and releases resources after output completes.
+   * Creates context and awaits output or service completion before releasing resources.
    */
   readonly runPrepared: (prepared: PreparedCommand<TCommands[number]>) => Promise<number>;
   /**
@@ -180,7 +173,7 @@ export type TerminalApp<
     prepared: PreparedCommand<TCommands[number]>,
     output: TerminalCommandOutput
   ) => Promise<TerminalOutputAttempt>;
-  /** Handles a shortcut or runs a command through output and resource cleanup. */
+  /** Handles a shortcut, command or service through completion and cleanup. */
   readonly run: (args: readonly string[]) => Promise<number>;
 };
 
@@ -287,21 +280,16 @@ export function createTerminalApp<
    * application only after cleanup completes.
    */
   async function runPrepared(prepared: TPrepared, args?: readonly string[]): Promise<number> {
-    assertPreparedCommand(commands.registry, prepared);
+    const outcome = await executePreparedCommand(commands.registry, prepared, {
+      acquire: (scope) => createContext?.(prepared, scope),
+      deliver: (result) => tryWritePreparedOutput(prepared, result)
+    });
 
-    const failure = await runWithResources<SharedCommandContext<TCommands[number]>>(
-      (scope) => createContext
-        ? createContext(prepared, scope)
-        : undefined as SharedCommandContext<TCommands[number]>,
-      (context) => commands.run(prepared, context),
-      (result) => tryWritePreparedOutput(prepared, result)
-    );
-
-    if (!failure) {
+    if (outcome.ok) {
       return successExitCode;
     }
 
-    return reportError(failure.error, createPreparedErrorContext(failure.phase, prepared, args));
+    return reportError(outcome.error, createPreparedErrorContext(outcome.phase, prepared, args));
   }
 
   /**

@@ -11,6 +11,7 @@ import type {
   OptionDefinition,
   OptionsSchema
 } from '../options/schema';
+import type { Execution } from './lifecycle';
 
 /** A nonempty sequence of words. No word may contain whitespace or start with a dash. */
 export type CommandPath = readonly [string, ...string[]];
@@ -35,13 +36,6 @@ export type CommandInput<
   readonly payload: TPayload;
 };
 
-type Preparation<TSchema extends OptionsSchema, TPayload> =
-  (input: PreparedCommandInput<TSchema>) => TPayload | Promise<TPayload>;
-
-// Infer the payload before deciding whether the definition requires prepare.
-type RequirePreparation<TSchema extends OptionsSchema, TPayload> =
-  [TPayload] extends [void] ? unknown : { prepare: Preparation<TSchema, TPayload> };
-
 type Metadata<T, TRequired extends boolean> = TRequired extends true
   ? { readonly metadata: T }
   : { readonly metadata?: T };
@@ -57,29 +51,54 @@ type Description<
   readonly allowExtraPositionals?: boolean;
 };
 
-/**
- * Input to define(). Only prepare can supply the payload used by the handler and resolveMetadata.
- */
+/** A single argument defines a command or service that needs no preparation. */
 export type CommandDefinition<
-  TSchema extends OptionsSchema,
-  TContext,
-  TResult,
-  TPath extends CommandPath = CommandPath,
-  TMetadata = unknown,
-  TPayload = void,
-  TAliases extends readonly CommandPath[] = readonly CommandPath[],
-  TRequired extends boolean = false
-> = Description<TSchema, TPath, TAliases> & Metadata<TMetadata, TRequired> & {
-  /** Checks application constraints before context creation. */
-  prepare?: Preparation<TSchema, TPayload>;
-  /** Refines the metadata using the prepared payload before resource acquisition. */
+  S extends OptionsSchema,
+  Context,
+  Result,
+  P extends CommandPath = CommandPath,
+  M = unknown,
+  A extends readonly CommandPath[] = readonly CommandPath[],
+  Required extends boolean = false
+> = Description<S, P, A> & Metadata<M, Required>
+  & Execution<CommandInput<NoInfer<S>, Context>, Result>
+  & { prepare?: never; resolveMetadata?: never };
+
+/** The first argument determines the payload before either consumer is checked. */
+export type CommandSpec<
+  S extends OptionsSchema,
+  Payload,
+  P extends CommandPath = CommandPath,
+  M = unknown,
+  A extends readonly CommandPath[] = readonly CommandPath[],
+  Required extends boolean = false
+> = Description<S, P, A> & Metadata<M, Required> & {
+  prepare: (input: PreparedCommandInput<S>) => Payload | Promise<Payload>;
+  resolveMetadata?: never;
+  handle?: never;
+  serve?: never;
+};
+
+const specFields = [
+  'path', 'aliases', 'options', 'allowExtraPositionals', 'metadata', 'prepare'
+] as const;
+
+/** The second argument refines invocation metadata and runs exactly one handler. */
+export type CommandBehavior<
+  S extends OptionsSchema,
+  Context,
+  Result,
+  Payload,
+  M = unknown,
+  Required extends boolean = false
+> = Execution<CommandInput<S, Context, Payload>, Result> & {
+  [Key in typeof specFields[number]]?: never;
+} & {
   resolveMetadata?: (
-    payload: NoInfer<TPayload>,
-    metadata: Metadata<TMetadata, TRequired>['metadata']
-  ) => TMetadata | Promise<TMetadata>;
-  /** Runs the command with the prepared payload and application context. */
-  handle: (input: CommandInput<NoInfer<TSchema>, TContext, TPayload>) => TResult | Promise<TResult>;
-} & RequirePreparation<NoInfer<TSchema>, NoInfer<TPayload>>;
+    payload: NoInfer<Payload>,
+    metadata: Metadata<M, Required>['metadata']
+  ) => M | Promise<M>;
+};
 
 // Object spread and mapped types drop the private field.
 declare class CommandIdentity {
@@ -186,34 +205,45 @@ export type BoundCommandDefinition<
   T['metadata'],
   Payload,
   A,
-  T['metadataRequired'] extends true ? true : false
+  RequiresMetadata<T>
 > & Pick<BoundDefinition<T>, typeof boundTypes>;
 
-/** Preserves the specific result variant inferred from the handler. */
-export type BoundDefineCommand<T extends CommandTypeBindings> = <
-  const S extends OptionsSchema,
-  const P extends CommandPath,
-  R extends T['result'],
-  Payload = void,
-  const A extends readonly CommandPath[] = readonly []
->(
-  definition: CommandDefinition<
-    S,
-    T['context'],
-    R,
-    P,
-    T['metadata'],
+type RequiresMetadata<T extends CommandTypeBindings> =
+  T['metadataRequired'] extends true ? true : false;
+
+/**
+ * Infer the specific result from handle. A service defaults to undefined and needs a binding
+ * that permits completion without output.
+ */
+export type BoundDefineCommand<T extends CommandTypeBindings> = {
+  <
+    const S extends OptionsSchema,
+    const P extends CommandPath,
+    R extends T['result'] = T['result'] & undefined,
+    const A extends readonly CommandPath[] = readonly []
+  >(
+    definition: CommandDefinition<S, T['context'], R, P, T['metadata'], A, RequiresMetadata<T>>
+  ): BoundCommandDefinition<T, S, R, P, void, A>;
+  <
+    const S extends OptionsSchema,
+    const P extends CommandPath,
     Payload,
-    A,
-    T['metadataRequired'] extends true ? true : false
-  >
-) => BoundCommandDefinition<T, S, R, P, NoInfer<Payload>, A>;
+    R extends T['result'] = T['result'] & undefined,
+    const A extends readonly CommandPath[] = readonly []
+  >(
+    spec: CommandSpec<S, Payload, P, T['metadata'], A, RequiresMetadata<T>>,
+    behavior: CommandBehavior<
+      NoInfer<S>, T['context'], R, Payload, T['metadata'], RequiresMetadata<T>
+    >
+  ): BoundCommandDefinition<T, S, R, P, NoInfer<Payload>, A>;
+};
+
+type HookInput = CommandInput<OptionsSchema, unknown, unknown>;
 
 type Hooks = {
   prepare?: (input: PreparedCommandInput<OptionsSchema>) => unknown;
   resolveMetadata?: (payload: unknown, metadata: unknown) => unknown;
-  handle: (input: CommandInput<OptionsSchema, unknown, unknown>) => unknown;
-};
+} & Execution<HookInput, unknown>;
 
 const hooks = new WeakMap<DefinedCommand, Hooks>();
 
@@ -262,26 +292,61 @@ function copySchema(options: OptionsSchema): OptionsSchema {
   }))) as OptionsSchema;
 }
 
-/**
- * Checks the handler and paths before creating a descriptor for registration. The application owns
- * the metadata, which the descriptor retains by reference.
- */
+/** Defines a command or service that uses parsed input directly. */
 export function defineCommand<
   const S extends OptionsSchema,
   const P extends CommandPath,
   Context = undefined,
-  Result = unknown,
+  Result = undefined,
   M = unknown,
-  Payload = void,
   const A extends readonly CommandPath[] = readonly []
 >(
-  definition: CommandDefinition<S, Context, Result, P, M, Payload, A>
-): DefinedCommand<S, NoInfer<Context>, Result, P, M, NoInfer<Payload>, A> {
-  const { path, aliases, options, prepare, handle, resolveMetadata, ...description } = definition;
+  definition: CommandDefinition<S, Context, Result, P, M, A>
+): DefinedCommand<S, NoInfer<Context>, Result, P, M, void, A>;
+/** Infers the payload from the first argument independently of the order of the consumers. */
+export function defineCommand<
+  const S extends OptionsSchema,
+  const P extends CommandPath,
+  Payload,
+  Context = undefined,
+  Result = undefined,
+  M = unknown,
+  const A extends readonly CommandPath[] = readonly []
+>(
+  spec: CommandSpec<S, Payload, P, M, A>,
+  behavior: CommandBehavior<NoInfer<S>, Context, Result, Payload, NoInfer<M>>
+): DefinedCommand<S, NoInfer<Context>, Result, P, M, NoInfer<Payload>, A>;
+/** Both the standalone API and the bound builder share definition checks. */
+export function defineCommand(...args: Parameters<typeof createDescriptor>): unknown {
+  return createDescriptor(...args);
+}
 
-  if (typeof handle !== 'function') {
-    throw new TypeError('Expected a command handler');
+type HookFields = Partial<Record<'prepare' | 'handle' | 'serve' | 'resolveMetadata', unknown>>;
+type DefinitionInput = Description<OptionsSchema, CommandPath, readonly CommandPath[]> & HookFields;
+
+/** Validates the hook layout before taking the descriptor snapshot. */
+export function createDescriptor(
+  ...args: [definition: DefinitionInput, behavior?: HookFields]
+): DefinedCommand {
+  const [definition, behavior] = args;
+  const { path, aliases, options, prepare, handle, serve, resolveMetadata, ...description } =
+    definition;
+
+  if (args.length === 1) {
+    if ('prepare' in definition || 'resolveMetadata' in definition) {
+      throw new TypeError('Expected define(spec, behavior) for a prepared command');
+    }
   }
+  else if (
+    args.length !== 2 || typeof prepare !== 'function'
+    || !behavior || typeof behavior !== 'object'
+    || 'handle' in definition || 'serve' in definition || 'resolveMetadata' in definition
+    || specFields.some((key) => key in behavior)
+  ) {
+    throw new TypeError('Expected prepare in the spec and command hooks in the behavior');
+  }
+
+  const implementation = readHooks(prepare, behavior ?? { handle, serve, resolveMetadata });
 
   if (aliases !== undefined && !Array.isArray(aliases)) {
     throw new TypeError('Expected an array of command aliases');
@@ -292,10 +357,26 @@ export function defineCommand<
     path: copyPath(path),
     ...(aliases === undefined ? {} : { aliases: Object.freeze(Array.from(aliases, copyPath)) }),
     options: copySchema(options)
-  }) as unknown as DefinedCommand<S, Context, Result, P, M, Payload, A>;
+  }) as unknown as DefinedCommand;
 
-  // Only the private map erases the specific hook types. The descriptor itself serves as the key.
-  hooks.set(descriptor, { prepare, handle, resolveMetadata } as unknown as Hooks);
+  hooks.set(descriptor, implementation);
 
   return descriptor;
+}
+
+/** Captures hook references once. Only the private map erases their specific types. */
+function readHooks(prepare: unknown, { handle, serve, resolveMetadata }: HookFields): Hooks {
+  if (resolveMetadata !== undefined && typeof resolveMetadata !== 'function') {
+    throw new TypeError('Expected a metadata resolver');
+  }
+
+  if (typeof handle === 'function' && serve === undefined) {
+    return { prepare, resolveMetadata, handle } as Hooks;
+  }
+
+  if (typeof serve === 'function' && handle === undefined) {
+    return { prepare, resolveMetadata, serve } as Hooks;
+  }
+
+  throw new TypeError('Expected a command handler with exactly one of handle or serve');
 }

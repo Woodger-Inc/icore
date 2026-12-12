@@ -21,7 +21,8 @@ function setup() {
     prepare({ options, positionals }) {
       events.push('prepare');
       return [options.query, ...positionals].join('/');
-    },
+    }
+  }, {
     handle({ payload }) {
       return payload;
     }

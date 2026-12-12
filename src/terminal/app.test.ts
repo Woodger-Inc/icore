@@ -172,7 +172,8 @@ describe('createTerminalApp', () => {
         return {
           normalizedName: options.name.trim()
         };
-      },
+      }
+    }, {
       handle({ payload }) {
         return presentation.record({
           name: payload.normalizedName

@@ -24,6 +24,8 @@ describe('createTerminalApp', () => {
       path: ['read'],
       options: {},
       metadata: 'store',
+      prepare() {}
+    }, {
       // @ts-expect-error A JavaScript hook can discard required metadata.
       async resolveMetadata() { return undefined; },
       handle() { return 'unexpected'; }
@@ -64,7 +66,8 @@ describe('createTerminalApp', () => {
       prepare({ options }) {
         events.push('prepare');
         return { local: options.local === true };
-      },
+      }
+    }, {
       resolveMetadata(payload) {
         events.push('metadata');
         return { database: !payload.local };
@@ -136,7 +139,8 @@ describe('createTerminalApp', () => {
         }
 
         return options.id;
-      },
+      }
+    }, {
       resolveMetadata() {
         throw new CliUsageError('invalid mode');
       },

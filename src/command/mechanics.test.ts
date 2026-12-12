@@ -101,7 +101,8 @@ describe('createCommand', () => {
         return {
           normalizedName: options.name.trim()
         };
-      },
+      }
+    }, {
       handle({ context, payload }) {
         return `${context.prefix}, ${payload.normalizedName}`;
       }
@@ -183,7 +184,8 @@ function assertBoundCommandInferenceContract(): void {
         requestedFormat: options.format,
         state: 'prepared' as const
       };
-    },
+    }
+  }, {
     handle({ context, options, payload }) {
       const format: 'json' | 'table' = options.format;
       const state: 'prepared' = payload.state;
@@ -1165,7 +1167,8 @@ describe('prepareCommandFromArgs', () => {
         return {
           format: options.format
         };
-      },
+      }
+    }, {
       handle({ payload }) {
         handleCalls += 1;
 
@@ -1337,7 +1340,8 @@ describe('prepareCommandFromArgs', () => {
         options: {},
         prepare() {
           throw new Error('prepare failed');
-        },
+        }
+      }, {
         handle() {
           handled = true;
           return 'ok';
@@ -1389,7 +1393,8 @@ describe('prepareCommandFromArgs', () => {
         return {
           normalizedName: parsedOptions.name.trim().toLowerCase()
         };
-      },
+      }
+    }, {
       handle({ payload, context }: {
         payload: { normalizedName: string };
         context: { prefix: string };
@@ -1428,7 +1433,8 @@ describe('prepareCommandFromArgs', () => {
         return {
           accountId: 'account-id'
         };
-      },
+      }
+    }, {
       handle({ payload, context }: {
         payload: { accountId: string };
         context: { prefix: string };
@@ -1443,7 +1449,8 @@ describe('prepareCommandFromArgs', () => {
         return {
           projectId: 'project-id'
         };
-      },
+      }
+    }, {
       handle({ payload }: { payload: { projectId: string } }) {
         return payload.projectId;
       }
@@ -1491,7 +1498,8 @@ describe('runPreparedCommand', () => {
         assert.strictEqual(input.options.name, 'Alice');
         assert.strictEqual(input.provided.name, true);
         assert.deepStrictEqual(input.positionals, ['extra']);
-      },
+      }
+    }, {
       handle({ options: parsedOptions, provided, positionals, context }: {
         options: { name: string };
         provided: { name: boolean };
@@ -1671,7 +1679,8 @@ describe('mechanics', () => {
       options: {},
       prepare() {
         calls.push('prepare');
-      },
+      }
+    }, {
       handle({ context }: { context: { accountId: string } }) {
         calls.push('handle');
 
@@ -1699,7 +1708,8 @@ describe('mechanics', () => {
         return {
           value: 'prepared'
         };
-      },
+      }
+    }, {
       handle({ payload }) {
         return payload.value;
       }
@@ -1726,7 +1736,8 @@ describe('mechanics', () => {
         options: {},
         prepare() {
           calls.push('prepare');
-        },
+        }
+      }, {
         handle({ context }: { context: { accountId: string } }) {
           calls.push('handle');
 
@@ -2339,7 +2350,8 @@ describe('Commands', () => {
       metadata: { resources: ['db'] },
       async prepare({ options }) {
         return { sync: options.sync === true };
-      },
+      }
+    }, {
       async resolveMetadata(payload, metadata) {
         return payload.sync ? { resources: ['db', 'sdk'] } : metadata;
       },
@@ -2391,7 +2403,8 @@ function assertStrictDeclarationTypes(): void {
     path: ['jobs'],
     options: {},
     metadata: { owner: 'jobs' },
-    prepare: () => ({ count: 1 }),
+    prepare: () => ({ count: 1 })
+  }, {
     resolveMetadata(payload) {
       // @ts-expect-error The payload exposes only fields returned by prepare.
       void payload.other;

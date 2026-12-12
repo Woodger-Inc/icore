@@ -24,7 +24,9 @@ export {
   type Command,
   type CommandAcceptedPath,
   type CommandContext,
+  type CommandBehavior,
   type CommandDefinition,
+  type CommandSpec,
   type DefinedCommand,
   type SharedCommandContext,
   type CommandInput,
@@ -106,7 +108,7 @@ export {
   type BackpressureTextSink,
   type TextWriter
 } from './output/text-writer';
-export type { ResourceScope } from './terminal/lifecycle';
+export type { ResourceScope } from './command/lifecycle';
 export type { TerminalShortcuts } from './terminal/shortcuts';
 export {
   createTerminalApp,

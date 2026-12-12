@@ -19,6 +19,7 @@ This document records directional decisions that are useful for contributors but
 
 - Terminal handlers return output to the app. For independent writes, await `createOutput()` operations. The application owns interactive lines, progress rendering, behavior outside a terminal and process signals.
 - Applications supply resource factories and cleanup callbacks. The terminal acquires context after preparation, keeps it alive through output and closes resources in reverse registration order.
+- Commands and long-running services share one registry and dispatch path. A service owns its shutdown wait and registers transport cleanup separately from context acquisition. The application defines signal policy.
 - A separate `icore-terminal` package is not planned until at least two applications need the same stable interactive API.
 
 ## Alternate Command Names

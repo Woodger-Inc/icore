@@ -3,7 +3,7 @@
  * error stays with that command and the search stops.
  *
  * This module validates input, binds each prepared invocation to its registry and passes it to the
- * handler. Other layers manage resources, output and application rules.
+ * handler. The lifecycle module coordinates resource cleanup and output delivery.
  */
 
 import { isShortcutToken, parseArgv, validateAliases } from '../argv/parser';
@@ -12,6 +12,7 @@ import { parseOptionsDetailed } from '../options/parser';
 import type { OptionsSchema, RawOptionValue } from '../options/schema';
 import {
   commandHooks,
+  createDescriptor,
   defineCommand,
   type BoundDefinition,
   type BoundDefineCommand,
@@ -25,12 +26,15 @@ import {
   type PreparedCommandInput,
   type SharedCommandContext
 } from './definition';
+import { runWithResources, type ExecutionHost, type Outcome } from './lifecycle';
 
 export {
   defineCommand,
   type CommandAcceptedPath,
   type CommandContext,
+  type CommandBehavior,
   type CommandDefinition,
+  type CommandSpec,
   type CommandInput,
   type CommandName,
   type CommandPath,
@@ -212,8 +216,8 @@ function createCommandWithTypes(
 
   return {
     /** Records the descriptor only after checking for required metadata. */
-    define: ((input: Parameters<typeof defineCommand>[0]) => {
-      const command = defineCommand(input);
+    define: ((...args: Parameters<typeof createDescriptor>) => {
+      const command = createDescriptor(...args);
 
       if (metadataRequired) {
         if (command.metadata === undefined) {
@@ -379,6 +383,23 @@ export function assertPreparedCommand<T extends readonly DefinedCommand[]>(
   }
 }
 
+/** Checks ownership before any host can acquire resources or execute either handler. */
+export function executePreparedCommand<T extends readonly DefinedCommand[]>(
+  registry: CommandRegistry<T>,
+  prepared: PreparedCommand<T[number]>,
+  host: ExecutionHost
+): Promise<Outcome> {
+  assertPreparedCommand(registry, prepared);
+
+  return runWithResources(host, commandHooks(prepared.command), (context) => ({
+    options: prepared.options,
+    provided: prepared.provided,
+    positionals: prepared.positionals,
+    context,
+    payload: prepared.payload
+  }));
+}
+
 /**
  * Runs the prepared command in its original registry without repeating validation or preparation.
  */
@@ -390,18 +411,13 @@ export async function runPreparedCommand<
   prepared: P,
   context: NoInfer<SharedCommandContext<P['command']>>
 ): Promise<CommandResult<P['command']>> {
-  assertPreparedCommand(registry, prepared);
+  const outcome = await executePreparedCommand(registry, prepared, { context });
 
-  const { handle } = commandHooks(prepared.command);
-  const result = await handle({
-    options: prepared.options,
-    provided: prepared.provided,
-    positionals: prepared.positionals,
-    context,
-    payload: prepared.payload
-  });
+  if (!outcome.ok) {
+    throw outcome.error;
+  }
 
-  return result as CommandResult<P['command']>;
+  return outcome.result as CommandResult<P['command']>;
 }
 
 /** Prepares and runs a command with the context shared by all commands in the registry. */
