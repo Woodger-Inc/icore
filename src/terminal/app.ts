@@ -325,6 +325,7 @@ export function createTerminalApp<
 
       phase = 'write';
       await output.write(text);
+
       return successExitCode;
     }
     catch (error) {

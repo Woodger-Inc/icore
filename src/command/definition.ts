@@ -288,5 +288,6 @@ export function defineCommand<
 
   // Точные типы обработчиков стираются только в закрытой таблице. Ключом служит сам дескриптор.
   hooks.set(descriptor, { prepare, handle, resolveMetadata } as unknown as Hooks);
+
   return descriptor;
 }

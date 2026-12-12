@@ -94,6 +94,7 @@ describe('createTerminalApp', () => {
     ]) {
       assert.equal(await app.run(args), 0);
     }
+
     assert.deepEqual(events, [
       '/', 'items/', 'find/items search', 'items search/items search', 'version', 'version'
     ]);
@@ -158,6 +159,7 @@ describe('createTerminalApp', () => {
             if (phase === 'render') {
               throw failure;
             }
+
             return 'ok';
           }
         },

@@ -146,6 +146,7 @@ export function defineCommandRegistry<const T extends readonly DefinedCommand[]>
   }) as unknown as CommandRegistry<T>;
 
   commandRoutesByRegistry.set(registry, createCommandRoutes(registry.commands));
+
   return registry;
 }
 
@@ -218,20 +219,24 @@ function createCommandWithTypes(
         if (command.metadata === undefined) {
           throw new TypeError('Expected command metadata');
         }
+
         requiresMetadata.add(command);
       }
 
       members.add(command);
+
       return command as BoundDefinition<CommandTypeBindings>;
     }) as BoundDefineCommand<CommandTypeBindings>,
     /** Проверяет весь список до регистрации, чтобы исключить смешение конструкторов. */
     registry(definitions) {
       definitions.forEach(check);
+
       return createCommands(definitions);
     },
     /** Для прямого запуска действует та же проверка принадлежности, что и для регистрации. */
     run(command, args, context) {
       check(command);
+
       return runCommand(command, args, context as SharedCommandContext<typeof command>);
     }
   };
@@ -316,6 +321,7 @@ export function parseInvocation<T extends readonly DefinedCommand[]>(
       if (argv.positionals.length !== positionals.length) {
         throw createUnexpectedArgumentError(firstOption);
       }
+
       return { resolved: undefined, ...argv };
     }
 
@@ -424,6 +430,7 @@ export async function runCommand<C extends DefinedCommand>(
     if (IcoreError.is(error, 'UNKNOWN_COMMAND')) {
       throw createCommandPathMismatchError(command.path, error.details.positionals);
     }
+
     throw error;
   }
 
@@ -494,6 +501,7 @@ export async function prepareInvocation<T extends readonly DefinedCommand[]>(
   }) as PreparedCommand<T[number]>;
 
   preparedOwners.set(prepared, registry);
+
   return prepared;
 }
 
@@ -553,6 +561,7 @@ function commandRoutes<
   if (cached === undefined) {
     throw new TypeError('Expected a command registry created by icore');
   }
+
   return cached as readonly CommandRoute<TCommands[number]>[];
 }
 

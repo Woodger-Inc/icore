@@ -50,6 +50,7 @@ export function shortcutOptions<C extends DefinedCommand>(
         throw new TypeError(`Command option conflicts with shortcut '--${name}'`);
       }
     }
+
     validateAliases({ ...command.options, ...schema });
   }
 
@@ -72,11 +73,13 @@ export function selectShortcut<C extends DefinedCommand>(
   if (!help && !version) {
     return;
   }
+
   if (help && version) {
     throw new CliUsageError('Choose either \'--help\' or \'--version\'');
   }
 
   const target = invocation.resolved;
+
   for (const name of Object.keys(rest)) {
     if (!target || !Object.hasOwn(target.command.options, name)) {
       throw new CliUsageError(`Unexpected argument '--${name}'`);

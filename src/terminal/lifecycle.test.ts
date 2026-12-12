@@ -91,6 +91,7 @@ describe('createTerminalApp', () => {
           await Promise.resolve();
           events.push('close second');
         });
+
         return { label: 'data' };
       },
       output: createOutput({
@@ -133,6 +134,7 @@ describe('createTerminalApp', () => {
         if (options.id === 'bad') {
           throw new CliUsageError('invalid id');
         }
+
         return options.id;
       },
       resolveMetadata() {
@@ -162,6 +164,7 @@ describe('createTerminalApp', () => {
     for (const args of [[], ['--id=bad'], ['--id=other']]) {
       assert.equal(await app.run(['submit', ...args]), 2);
     }
+
     assert.deepEqual(calls, ['prepare', 'prepare', 'prepare']);
   });
 
@@ -179,6 +182,7 @@ describe('createTerminalApp', () => {
             if (failing === 'execute') {
               throw primary;
             }
+
             return presentation.record({ id: 1 });
           }
         })
@@ -191,6 +195,7 @@ describe('createTerminalApp', () => {
             events.push('second');
             throw cleanup;
           });
+
           if (failing === 'acquire') {
             throw primary;
           }
@@ -201,6 +206,7 @@ describe('createTerminalApp', () => {
             if (failing === 'render') {
               throw primary;
             }
+
             return 'ok';
           }
         },
