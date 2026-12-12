@@ -1,18 +1,18 @@
 /**
- * Модуль разбирает аргументы командной строки и отделяет опции от позиционных аргументов.
+ * Parses command-line arguments into options and positional arguments.
  *
- * Схема определяет короткие имена и помогает отличить значение опции от следующего флага. Проверка
- * типов значений и выбор команды выполняются отдельно.
+ * The schema maps short aliases to option names and helps distinguish option values from flags.
+ * Command selection and value validation happen separately.
  */
 
 import type { OptionDefinition, OptionsSchema, RawOptionValue } from '../options/schema';
 import { IcoreError } from '../errors/icore-error';
 
-/** Результат разбора до выбора обработчика и проверки типов опций. */
+/** Parsed arguments before handler selection and option validation. */
 export type ParsedArgv = {
-  /** Аргументы в исходном порядке, включая всё после разделителя --. */
+  /** Positional arguments in input order, including everything after --. */
   positionals: string[];
-  /** Значения по полным именам опций. */
+  /** Raw values keyed by long option name. */
   options: Record<string, RawOptionValue>;
 };
 
@@ -27,8 +27,8 @@ const negatedOptionPrefix = 'no-';
 const optionValueSeparator = '=';
 
 /**
- * Разбирает аргументы один раз. Разделитель -- завершает распознавание опций, а повтор одного имени
- * в короткой и полной форме считается ошибкой.
+ * Parses the arguments in one pass. The -- delimiter ends option parsing. Using both the short and
+ * long forms of the same option counts as a duplicate.
  */
 export function parseArgv(args: readonly string[], schema?: OptionsSchema): ParsedArgv {
   const positionals: string[] = [];
@@ -151,12 +151,12 @@ export function parseArgv(args: readonly string[], schema?: OptionsSchema): Pars
   return { positionals, options: { ...options } };
 }
 
-/** Проверяет короткие имена при создании реестра или добавлении служебных флагов. */
+/** Checks short aliases when building a registry or adding shortcut flags. */
 export function validateAliases(schema: OptionsSchema): void {
   buildShortAliasMap(schema);
 }
 
-/** Распознаёт служебный флаг без выбора команды и без предположений о значениях других опций. */
+/** Recognizes a shortcut without selecting a command or guessing which other flags take values. */
 export function isShortcutToken(token: string, schema: OptionsSchema): boolean {
   if (token.startsWith(longOptionPrefix)) {
     const [name] = token.slice(longOptionPrefix.length).split(optionValueSeparator, 1);
@@ -167,7 +167,7 @@ export function isShortcutToken(token: string, schema: OptionsSchema): boolean {
   return isShortOptionToken(token) && buildShortAliasMap(schema).has(token.slice(1));
 }
 
-/** Не принимает унаследованные свойства схемы за объявления опций. */
+/** Looks up only options declared directly on the schema. */
 function getOwnOptionDefinition(
   schema: OptionsSchema | undefined,
   name: string
@@ -179,7 +179,7 @@ function getOwnOptionDefinition(
   return schema[name];
 }
 
-/** Проверяет уникальность коротких имён и связывает их с полными именами опций. */
+/** Checks that short aliases are unique and maps them to their long option names. */
 function buildShortAliasMap(schema: OptionsSchema | undefined): Map<string, ShortAliasDefinition> {
   const aliases = new Map<string, ShortAliasDefinition>();
 
@@ -209,7 +209,7 @@ function buildShortAliasMap(schema: OptionsSchema | undefined): Map<string, Shor
   return aliases;
 }
 
-/** Допускает одну латинскую букву ASCII с учётом регистра. */
+/** Requires a single ASCII letter. Aliases are case-sensitive. */
 function assertShortAlias(name: string, alias: string): void {
   if (/^[A-Za-z]$/.test(alias)) {
     return;
@@ -218,14 +218,14 @@ function assertShortAlias(name: string, alias: string): void {
   throw createInvalidOptionAliasError(name, alias);
 }
 
-/** Отличает одиночную короткую опцию от полного имени и последовательности флагов. */
+/** Distinguishes a single short option from a long option or a group of flags. */
 function isShortOptionToken(arg: string): boolean {
   return arg.length === shortOptionPrefix.length + 1
     && arg.startsWith(shortOptionPrefix)
     && !arg.startsWith(longOptionPrefix);
 }
 
-/** Указывает полное имя повторной опции независимо от формы записи. */
+/** Reports the long option name regardless of which form the caller repeated. */
 function createDuplicateArgumentError(name: string): IcoreError<'DUPLICATE_ARGUMENT'> {
   return new IcoreError(
     'DUPLICATE_ARGUMENT',
@@ -237,7 +237,7 @@ function createDuplicateArgumentError(name: string): IcoreError<'DUPLICATE_ARGUM
   );
 }
 
-/** Сохраняет исходный аргумент с некорректным синтаксисом. */
+/** Preserves the original token when reporting malformed option syntax. */
 function createUnexpectedArgumentError(argument: string): IcoreError<'UNEXPECTED_ARGUMENT'> {
   return new IcoreError(
     'UNEXPECTED_ARGUMENT',
@@ -249,7 +249,7 @@ function createUnexpectedArgumentError(argument: string): IcoreError<'UNEXPECTED
   );
 }
 
-/** Относит конфликт коротких имён к ошибкам объявления схемы. */
+/** Reports a short alias collision as a schema definition error. */
 function createDuplicateAliasError(alias: string): IcoreError<'DUPLICATE_ALIAS'> {
   return new IcoreError(
     'DUPLICATE_ALIAS',
@@ -261,7 +261,7 @@ function createDuplicateAliasError(alias: string): IcoreError<'DUPLICATE_ALIAS'>
   );
 }
 
-/** Сохраняет недопустимое короткое имя вместе с полным именем опции. */
+/** Reports the invalid alias alongside the long option name. */
 function createInvalidOptionAliasError(
   name: string,
   alias: string

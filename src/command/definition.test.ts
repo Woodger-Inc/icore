@@ -5,7 +5,7 @@ import { defineCommand } from './definition';
 describe('defineCommand', () => {
   test('rejects missing handlers at definition time', () => {
     assert.throws(
-      // @ts-expect-error Проверяем вызов из JavaScript без обработчика.
+      // @ts-expect-error JavaScript callers can omit the handler.
       () => defineCommand({ path: ['jobs'], options: {} }),
       /Expected a command handler/
     );
@@ -53,7 +53,7 @@ describe('defineCommand', () => {
   test('rejects a missing segment before it can shadow a shorter command', () => {
     const path: [string, ...string[]] = ['jobs'];
 
-    // Пропуск второго сегмента совпадал с отсутствующим аргументом при вызове jobs.
+    // A hole in the second slot used to match the missing argument after jobs.
     path.length = 2;
 
     assert.throws(

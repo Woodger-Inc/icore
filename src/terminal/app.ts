@@ -1,9 +1,8 @@
 /**
- * Терминальное приложение связывает реестр команд с созданием контекста, представлением результата,
- * выводом и обработкой ошибок.
+ * Connects the command registry to context creation, rendering, output and error handling.
  *
- * Приложение-потребитель задаёт прикладные правила и зависимости. Разбор аргументов и проверку
- * значений выполняют модули команд и опций.
+ * The application supplies its rules and dependencies. The command and option modules parse
+ * arguments and validate values.
  */
 
 import {
@@ -34,8 +33,8 @@ import { isPresentationResult } from '../presentation/result-renderer';
 import { createOutput, type Output } from '../output/facade';
 
 /**
- * Обработчик возвращает текст, асинхронную последовательность строк, данные для представления или
- * ничего. Остальные результаты отклоняются до записи в stdout.
+ * A handler can return text, an async iterable of strings, a presentation result or no value. The
+ * terminal rejects other results before writing to stdout.
  */
 export type TerminalCommandOutput =
   | string
@@ -44,8 +43,8 @@ export type TerminalCommandOutput =
   | undefined;
 
 /**
- * Результат вывода без вызова обработчика ошибок. При сбое сохраняются фаза и исходная ошибка.
- * Часть данных уже могла попасть в stdout.
+ * The outcome of an output attempt that bypasses the error policy. A failure preserves the phase
+ * and original error. Some output may already have reached stdout.
  */
 export type TerminalOutputAttempt =
   | {
@@ -57,7 +56,7 @@ export type TerminalOutputAttempt =
     error: unknown;
   };
 
-/** Операция терминала, при которой произошёл сбой. */
+/** The terminal operation in which the failure occurred. */
 export type TerminalErrorPhase =
   | 'prepare'
   | 'acquire'
@@ -68,8 +67,8 @@ export type TerminalErrorPhase =
   | 'external';
 
 /**
- * Сведения для обработки ошибки. После подготовки команды доступен её вызов. Справка и версия
- * передают имя флага, поскольку не требуют подготовки команды.
+ * Context for the error policy. After preparation, the context includes the prepared command. Help
+ * and version requests skip command preparation and identify the shortcut by name.
  */
 export type TerminalErrorContext<TPrepared> =
   | {
@@ -92,11 +91,11 @@ export type TerminalErrorContext<TPrepared> =
     prepared?: TPrepared;
   };
 
-/** Приложение определяет текст диагностики и код завершения. */
+/** The application defines how to render diagnostics and choose exit codes. */
 export type TerminalErrorPolicy<TPrepared> = {
-  /** Возвращает готовый текст диагностики вместе с нужными переводами строк. */
+  /** Returns a complete diagnostic message, including any required newlines. */
   renderError?(error: unknown, context: TerminalErrorContext<TPrepared>): string;
-  /** Выбирает код завершения по исходной ошибке и фазе сбоя. */
+  /** Chooses an exit code based on the original error and the phase that failed. */
   resolveExitCode?(error: unknown, context: TerminalErrorContext<TPrepared>): number;
 };
 
@@ -106,7 +105,7 @@ type TerminalCommandDefinition = DefinedCommand<
   TerminalCommandOutput | void | Promise<TerminalCommandOutput | void>
 >;
 
-/** Открывает ресурсы после подготовки и регистрирует их освобождение через scope. */
+/** Acquires resources after preparation and registers cleanup through the scope. */
 type ContextFactory<T extends readonly TerminalCommandDefinition[]> = (
   prepared: PreparedCommand<T[number]>,
   scope: ResourceScope
@@ -117,7 +116,7 @@ type ContextOptions<T extends readonly TerminalCommandDefinition[]> =
     ? { createContext?: ContextFactory<T> }
     : { createContext: ContextFactory<T> };
 
-// Пустой реестр позволяет сообщать об ошибках команд, загруженных другим кодом.
+// An empty registry can report errors for commands loaded elsewhere.
 type TerminalErrorPreparedCommand<
   TCommands extends readonly TerminalCommandDefinition[]
 > = [TCommands[number]] extends [never]
@@ -125,28 +124,28 @@ type TerminalErrorPreparedCommand<
   : PreparedCommand<TCommands[number]>;
 
 /**
- * Зависимости терминала и правила вывода. Типы команд определяет реестр. Для пустого реестра данные
- * внешней команды при обработке ошибок имеют тип unknown.
+ * Terminal dependencies and output policies. The registry determines the command types. With an
+ * empty registry, the error policy receives external command data as unknown.
  */
 export type TerminalAppOptions<
   TCommands extends readonly TerminalCommandDefinition[]
 > = ContextOptions<TCommands> & {
   commands: Commands<TCommands>;
-  /** Подключает флаги справки и версии без вызова prepare. */
+  /** Enables help and version flags that bypass the command's prepare hook. */
   shortcuts?: TerminalShortcuts<TCommands[number]>;
-  /** Формирует текст из представления, возвращённого обработчиком. */
+  /** Renders the view returned by the handler as text. */
   presentation?: Presentation;
-  /** Принимает результат и сообщения об ошибках в разные каналы. */
+  /** Sends results and diagnostics to separate channels. */
   output?: Output;
-  /** Задаёт обработку ошибок и выбор кода завершения. */
+  /** Controls error reporting and exit codes. */
   errorPolicy?: TerminalErrorPolicy<TerminalErrorPreparedCommand<TCommands>>;
-  /** Выбирает формат по подготовленной команде. */
+  /** Selects an output format based on the prepared command. */
   resolveFormat?(prepared: PreparedCommand<TCommands[number]>): PresentationFormat | undefined;
 };
 
 /**
- * Публичный интерфейс терминала фиксируется при создании. Запуск возможен только для команд своего
- * реестра. Приложение с пустым реестром может сообщать о внешних ошибках.
+ * The terminal app freezes its public interface at construction. It can run only commands from its
+ * own registry. An app with an empty registry can still report external errors.
  */
 export type TerminalApp<
   TCommands extends readonly TerminalCommandDefinition[]
@@ -154,45 +153,38 @@ export type TerminalApp<
   readonly commands: Commands<TCommands>;
   readonly presentation: Presentation;
   readonly output: Output;
-  /**
-   * Пишет сообщение в stderr и возвращает код завершения. Ошибка записи передаётся вызывающему
-   * коду.
-   */
+  /** Writes to stderr and returns the exit code. Write failures propagate to the caller. */
   readonly reportError: (
     error: unknown,
     context?: TerminalErrorContext<TerminalErrorPreparedCommand<TCommands>>
   ) => Promise<number>;
-  /**
-   * Проверяет и подготавливает команду без открытия ресурсов. Для справки и версии используйте run.
-   */
+  /** Prepares the command without acquiring resources. Use run for help and version flags. */
   readonly prepare: (args: readonly string[]) => Promise<PreparedCommand<TCommands[number]>>;
-  /** Создаёт контекст, выполняет подготовленную команду и освобождает ресурсы после вывода. */
+  /**
+   * Creates the context, runs the prepared command and releases resources after output completes.
+   */
   readonly runPrepared: (prepared: PreparedCommand<TCommands[number]>) => Promise<number>;
   /**
-   * Выводит уже полученный результат. Строки передаются без добавления перевода строки. При сбое
-   * возвращённый Promise отклоняется с исходной ошибкой без вызова политики ошибок.
+   * Writes an existing result without adding newlines to strings. On failure, the promise rejects
+   * with the original error without invoking the error policy.
    */
   readonly writePreparedOutput: (
     prepared: PreparedCommand<TCommands[number]>,
     output: TerminalCommandOutput
   ) => Promise<void>;
   /**
-   * При сбое возвращает ошибку и фазу без вызова обработчика ошибок. Держите ресурсы открытыми
-   * до завершения вывода. Сбой чтения потока относится к фазе write.
+   * Returns the original error and phase on failure without invoking the error policy. Keep
+   * resources open until output completes. Stream read failures belong to the write phase.
    */
   readonly tryWritePreparedOutput: (
     prepared: PreparedCommand<TCommands[number]>,
     output: TerminalCommandOutput
   ) => Promise<TerminalOutputAttempt>;
-  /**
-   * Обрабатывает служебный флаг или выполняет команду до завершения вывода и освобождения ресурсов.
-   */
+  /** Handles a shortcut or runs a command through output and resource cleanup. */
   readonly run: (args: readonly string[]) => Promise<number>;
 };
 
-/**
- * После форматирования для записи остаётся строка, последовательность строк или пустой результат.
- */
+/** After rendering, the writer receives a string, an async iterable of strings or no output. */
 type RenderedTerminalOutput =
   | string
   | AsyncIterable<string>
@@ -201,7 +193,7 @@ type RenderedTerminalOutput =
 const successExitCode = 0;
 const errorExitCode = 1;
 
-/** Проверяет форму результата. Тип каждого элемента асинхронного потока проверяется при записи. */
+/** Checks the output shape. The writer checks each item in an async stream as it arrives. */
 export function isTerminalCommandOutput(value: unknown): value is TerminalCommandOutput {
   return value === undefined
     || typeof value === 'string'
@@ -210,12 +202,10 @@ export function isTerminalCommandOutput(value: unknown): value is TerminalComman
 }
 
 /**
- * Связывает зависимости терминала при создании приложения. Сервисами из контекста можно
- * пользоваться до завершения вывода. Обработка ошибок команды начинается после освобождения
- * ресурсов.
+ * Binds terminal dependencies at construction. Context services remain available until output
+ * completes. The terminal reports command errors after releasing resources.
  *
- * Пустой реестр подходит для вывода диагностики при запуске приложения. Он не содержит исполняемых
- * команд.
+ * An empty registry supports startup diagnostics and contains no executable commands.
  */
 export function createTerminalApp<
   const TCommands extends readonly TerminalCommandDefinition[]
@@ -231,7 +221,7 @@ export function createTerminalApp<
   const output = options.output ?? createOutput();
   const resolveFormat = options.resolveFormat ?? resolvePreparedFormat;
 
-  /** Сначала дожидается записи диагностики, затем запрашивает код завершения. */
+  /** Waits for the diagnostic write to finish before requesting the exit code. */
   async function reportError(
     error: unknown,
     context: TerminalErrorContext<TerminalErrorPreparedCommand<TCommands>> = {
@@ -249,7 +239,7 @@ export function createTerminalApp<
       : errorPolicy.resolveExitCode(error, context);
   }
 
-  /** Передаёт вызывающему коду исходное исключение, не вызывая обработчик ошибок повторно. */
+  /** Propagates the original exception to the caller without invoking the error policy again. */
   async function writePreparedOutput(
     prepared: TPrepared,
     terminalOutput: TerminalCommandOutput
@@ -261,7 +251,9 @@ export function createTerminalApp<
     }
   }
 
-  /** Разделяет сбои формирования текста и записи, чтобы их можно было сообщить после очистки. */
+  /**
+   * Distinguishes rendering failures from write failures so either can be reported after cleanup.
+   */
   async function tryWritePreparedOutput(
     prepared: TPrepared,
     terminalOutput: unknown
@@ -291,8 +283,8 @@ export function createTerminalApp<
   }
 
   /**
-   * Проверяет принадлежность вызова до обращения к фабрике контекста. Передаёт ошибку приложению
-   * только после завершения очистки.
+   * Checks registry ownership before calling the context factory. Reports failure to the
+   * application only after cleanup completes.
    */
   async function runPrepared(prepared: TPrepared, args?: readonly string[]): Promise<number> {
     assertPreparedCommand(commands.registry, prepared);
@@ -312,7 +304,9 @@ export function createTerminalApp<
     return reportError(failure.error, createPreparedErrorContext(failure.phase, prepared, args));
   }
 
-  /** Выводит служебный текст без создания контекста. При сбое сохраняет имя флага и фазу. */
+  /**
+   * Writes shortcut text without creating a context. Failures preserve the shortcut name and phase.
+   */
   async function runShortcut(shortcut: Shortcut, args: readonly string[]): Promise<number> {
     let phase: 'render' | 'write' = 'render';
 
@@ -333,7 +327,7 @@ export function createTerminalApp<
     }
   }
 
-  /** Разбирает аргументы один раз и отделяет служебные флаги до подготовки данных команды. */
+  /** Parses arguments once and handles shortcut selection before preparing the command payload. */
   async function prepareInput(args: readonly string[]) {
     const invocation = parseInvocation(commands.registry, args, schema);
     const shortcut = selectShortcut(invocation, schema, shortcuts);
@@ -350,7 +344,7 @@ export function createTerminalApp<
     presentation,
     output,
     reportError,
-    /** Отклоняет запрос справки или версии, для которого нет отложенного запуска команды. */
+    /** Rejects help and version requests because they produce no command to run later. */
     async prepare(args) {
       const input = await prepareInput(args);
 
@@ -363,7 +357,7 @@ export function createTerminalApp<
     runPrepared,
     writePreparedOutput,
     tryWritePreparedOutput,
-    /** Передаёт ошибку подготовки в политику приложения до открытия ресурсов. */
+    /** Sends preparation failures to the application's error policy before resource acquisition. */
     async run(args) {
       let input: Awaited<ReturnType<typeof prepareInput>>;
 
@@ -383,7 +377,7 @@ export function createTerminalApp<
   return Object.freeze(app);
 }
 
-/** Отделяет готовый текст и поток от данных, требующих форматирования. */
+/** Separates text and streams from results that require rendering. */
 function renderTerminalOutput(
   result: unknown,
   format: PresentationFormat | undefined,
@@ -404,7 +398,7 @@ function renderTerminalOutput(
   return presentation.render(result, format);
 }
 
-/** Ожидает подтверждения записи каждого фрагмента перед чтением следующего. */
+/** Waits for each write to complete before reading the next chunk. */
 async function writeTerminalOutput(result: RenderedTerminalOutput, output: Output): Promise<void> {
   if (result === undefined) {
     return;
@@ -425,7 +419,7 @@ async function writeTerminalOutput(result: RenderedTerminalOutput, output: Outpu
   }
 }
 
-/** Сохраняет аргументы, только если запуск начался с исходной командной строки. */
+/** Includes arguments only when execution started from the original command line. */
 function createPreparedErrorContext<TPrepared>(
   phase: 'acquire' | 'execute' | 'render' | 'write' | 'cleanup',
   prepared: TPrepared,
@@ -445,7 +439,7 @@ function createPreparedErrorContext<TPrepared>(
   };
 }
 
-/** Применяет принятую в терминале опцию format, если приложение не задало собственный выбор. */
+/** Uses the format option when the application supplies no custom format resolver. */
 function resolvePreparedFormat(
   prepared: PreparedCommand<TerminalCommandDefinition>
 ): PresentationFormat | undefined {
@@ -455,9 +449,7 @@ function resolvePreparedFormat(
   return isPresentationFormat(format) ? format : undefined;
 }
 
-/**
- * Преобразует исключение в текст для stderr, сохраняя исходное значение для выбора кода завершения.
- */
+/** Renders the error for stderr and preserves the original value for exit code selection. */
 function renderTerminalError(error: unknown): string {
   if (error instanceof Error) {
     return `${error.message}\n`;
@@ -466,12 +458,12 @@ function renderTerminalError(error: unknown): string {
   return `${String(error)}\n`;
 }
 
-/** Возвращает общий код ошибки, когда приложение не задало собственную политику. */
+/** Returns the default failure code when the application supplies no exit code policy. */
 function resolveTerminalExitCode(): number {
   return errorExitCode;
 }
 
-/** Проверяет наличие асинхронного итератора без чтения первого элемента. */
+/** Checks for an async iterator without reading the first item. */
 function isAsyncIterable(value: unknown): value is AsyncIterable<string> {
   if (
     (typeof value !== 'object' || value === null)

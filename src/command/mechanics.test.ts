@@ -221,7 +221,7 @@ function assertBoundCommandInferenceContract(): void {
   ): CommandResult<typeof getAccounts> => concreteResult;
 
   acceptConcreteResult({
-    // @ts-expect-error Обработчик возвращает только один из разрешённых вариантов.
+    // @ts-expect-error This handler returns only the text variant.
     type: 'empty'
   });
 
@@ -242,7 +242,7 @@ function assertBoundCommandConstraints(): void {
     };
   }>({ metadataRequired: true });
 
-  // @ts-expect-error Этот конструктор требует указать метаданные.
+  // @ts-expect-error This builder requires metadata.
   command.define({
     path: ['missing-metadata'],
     options: {},
@@ -256,7 +256,7 @@ function assertBoundCommandConstraints(): void {
     metadata: {
       description: 'Invalid result'
     },
-    // @ts-expect-error Тип результата ограничен при создании конструктора команд.
+    // @ts-expect-error The builder restricts the handler's result type.
     handle() {
       return 42;
     }
@@ -286,27 +286,27 @@ describe('createCommands', () => {
     assert.deepEqual(prepared.matchedPath, ['ls']);
 
     function checkReadonlyTypes(): void {
-      // @ts-expect-error Изменяемый массив на входе не даёт права добавлять команды в реестр.
+      // @ts-expect-error A mutable input array still produces a read-only registry.
       commands.definitions.push(list);
-      // @ts-expect-error Низкоуровневый реестр предоставляет тот же неизменяемый список.
+      // @ts-expect-error The low-level registry exposes the same read-only list.
       commands.registry.commands.pop();
-      // @ts-expect-error Обработчик нельзя подменить после регистрации.
+      // @ts-expect-error The run method cannot be replaced after registration.
       commands.run = createCommands(definitions).run;
-      // @ts-expect-error Основной путь зафиксирован при объявлении.
+      // @ts-expect-error The canonical path is fixed at definition time.
       list.path[0] = 'jobs';
-      // @ts-expect-error Список альтернативных путей зафиксирован при объявлении.
+      // @ts-expect-error The alias list is fixed at definition time.
       list.aliases?.pop();
       if (list.aliases) {
-        // @ts-expect-error Вложенные пути тоже доступны только для чтения.
+        // @ts-expect-error Each alias path is also read-only.
         list.aliases[0][0] = 'ls';
       }
-      // @ts-expect-error Схему нельзя подменить через дескриптор.
+      // @ts-expect-error The descriptor prevents replacing an option definition.
       list.options.format = options.format;
-      // @ts-expect-error Поля описания опции защищены от изменений.
+      // @ts-expect-error Option fields are read-only.
       list.options.format.type = 'string';
-      // @ts-expect-error Список допустимых значений принадлежит дескриптору.
+      // @ts-expect-error The descriptor owns a read-only copy of the choices.
       list.options.format.choices.push('json');
-      // @ts-expect-error Выбранное имя не позволяет менять путь в реестре.
+      // @ts-expect-error The matched path is a read-only registry path.
       prepared.matchedPath[0] = 'ls';
     }
 
@@ -1619,7 +1619,7 @@ describe('runPreparedCommand', () => {
       assert.strictEqual(result, 'account-id');
 
       function assertContextContract(selected: PreparedCommand<typeof account>): void {
-        // @ts-expect-error Для команды счёта нельзя передать контекст проекта.
+        // @ts-expect-error The accounts command cannot use a project context.
         void commands.run(selected, { projectId: 42 });
       }
 
@@ -2281,10 +2281,10 @@ describe('Commands', () => {
       runPreparedCommand(b.registry, prepared, undefined),
       /prepared by this registry/
     );
-    // @ts-expect-error При копировании теряется связь с реестром.
+    // @ts-expect-error Copying a prepared command loses its registry identity.
     await assert.rejects(a.run({ ...prepared }, undefined), /prepared by this registry/);
     await assert.rejects(
-      // @ts-expect-error Замена опций не создаёт подготовленную команду.
+      // @ts-expect-error Replacing the options cannot produce a prepared command.
       a.run({ ...prepared, options: { raw: false } }, undefined),
       /prepared by this registry/
     );
@@ -2372,19 +2372,19 @@ function assertStrictDeclarationTypes(): void {
     }
   };
 
-  // @ts-expect-error Реестр принимает только дескрипторы своего конструктора.
+  // @ts-expect-error The registry accepts only descriptors from its own builder.
   builder.registry([raw]);
-  // @ts-expect-error Чужая команда не гарантирует нужный тип результата и метаданных.
+  // @ts-expect-error This command lacks the required result and metadata types.
   builder.registry([other]);
-  // @ts-expect-error Ограничения действуют и при прямом вызове.
+  // @ts-expect-error Direct execution enforces the same restrictions.
   void builder.run(other, ['jobs'], undefined);
-  // @ts-expect-error Даже общему реестру нужен дескриптор команды.
+  // @ts-expect-error Even an unbound registry requires a command descriptor.
   createCommands([raw]);
-  // @ts-expect-error Новый путь требует нового объявления команды.
+  // @ts-expect-error A new path requires a new definition.
   createCommands([{ ...other, path: ['alias'] as const }]);
-  // @ts-expect-error Для типизированных данных обработчика нужен prepare.
+  // @ts-expect-error A typed handler payload requires prepare.
   defineCommand(missing);
-  // @ts-expect-error Команде с заданными типами тоже нужен prepare.
+  // @ts-expect-error Bound commands also require prepare for typed payloads.
   builder.define(missing);
 
   builder.define({
@@ -2393,7 +2393,7 @@ function assertStrictDeclarationTypes(): void {
     metadata: { owner: 'jobs' },
     prepare: () => ({ count: 1 }),
     resolveMetadata(payload) {
-      // @ts-expect-error Метаданные можно вычислять только из результата prepare.
+      // @ts-expect-error The payload exposes only fields returned by prepare.
       void payload.other;
       return { owner: 'jobs' };
     },

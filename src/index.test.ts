@@ -11,7 +11,7 @@ import {
   runPreparedCommand
 } from './index';
 
-// Эти экспорты проверяют генерацию деклараций для приложений, публикующих собственные команды.
+// These exports test declaration generation for applications that publish their own commands.
 const builder = createCommand.withTypes<{
   context: { id: string };
   metadata: { resources: readonly string[] };
@@ -61,15 +61,15 @@ async function assertMixedRegistryTypes(): Promise<void> {
   const mixed = createCommands([list, show]);
   const selected = await mixed.prepare(['show']);
 
-  // @ts-expect-error До уточнения команды контекст должен подходить обоим обработчикам.
+  // @ts-expect-error Both handlers must accept the context until the command is narrowed.
   await mixed.run(selected, { id: 'store' });
-  // @ts-expect-error По массиву аргументов нельзя сузить тип команды.
+  // @ts-expect-error An argument array cannot narrow the command type.
   await mixed.runFromArgs(['show'], { id: 'store' });
-  // @ts-expect-error Прямой вызов тоже требует общего контекста.
+  // @ts-expect-error Direct execution also requires a shared context.
   await runPreparedCommand(mixed.registry, selected, { id: 'store' });
-  // @ts-expect-error Для всего реестра требуется общий контекст.
+  // @ts-expect-error The context must satisfy every command in the registry.
   await runCommandFromRegistry(mixed.registry, ['show'], { id: 'store' });
-  // @ts-expect-error Тип выбранной команды всё ещё объединяет оба варианта.
+  // @ts-expect-error The selected command type still includes both variants.
   await runCommand(selected.command, ['show'], { id: 'store' });
 
   if (isPreparedCommandName(selected, 'show')) {

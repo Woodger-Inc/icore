@@ -1,8 +1,8 @@
 /**
- * Точка входа пакета определяет доступные приложениям функции и типы CLI.
+ * The package entry point defines the CLI functions and types available to applications.
  *
- * Здесь собраны публичные контракты разбора аргументов, команд, представления, вывода и
- * терминального приложения. Реализация остаётся в профильных модулях.
+ * It exports the public contracts for argument parsing, commands, presentation, output and the
+ * terminal app. Each module implements its own contract.
  */
 
 export { parseArgv, type ParsedArgv } from './argv/parser';

@@ -1,8 +1,7 @@
 /**
- * Модуль объединяет фабрику представлений и средства форматирования JSON, CSV и текстовых таблиц.
+ * Combines a view factory with renderers for JSON, CSV and text tables.
  *
- * Структуру прикладных данных задаёт приложение. Исполнением команд и записью результата занимается
- * терминал.
+ * The application defines the data structure. The terminal runs commands and writes their output.
  */
 
 import { presentationFormats, type PresentationFormat } from './format-options';
@@ -18,28 +17,28 @@ import {
   type TextTableRow
 } from './view';
 
-/** Средства прямого форматирования подготовленных приложением данных. */
+/** Renderers for data prepared by the application. */
 export type PresentationRenderers = {
   json: {
-    /** Сериализует значение целиком, включая вложенные структуры. */
+    /** Serializes the entire value, including nested structures. */
     render(value: unknown): string;
   };
   table: {
-    /** Выравнивает готовые текстовые ячейки по столбцам. */
+    /** Aligns preformatted text cells by column. */
     render(rows: readonly TextTableRow[]): string;
   };
   csv: {
-    /** Формирует документ с переводом строки после последней записи. */
+    /** Renders a document with a newline after the last row. */
     render(rows: readonly CsvRow[]): string;
-    /** Формирует одну строку CSV без завершающего перевода строки. */
+    /** Renders a single CSV row without a trailing newline. */
     renderRow(row: CsvRow): string;
   };
 };
 
-/** Единый интерфейс для создания представлений и выбора формата вывода. */
+/** A single interface for creating views and selecting the output format. */
 export type Presentation = PresentationViewFactory & {
   formats: typeof presentationFormats;
-  /** Выбирает способ форматирования по виду результата и запрошенному формату. */
+  /** Chooses a renderer based on the result type and requested format. */
   render(result: PresentationResult, format?: PresentationFormat): string;
   renderers: PresentationRenderers;
 };
@@ -47,8 +46,8 @@ export type Presentation = PresentationViewFactory & {
 export type { PresentationResult } from './view';
 
 /**
- * Создаёт набор средств представления для терминала. Приложение само выбирает поля и переводит
- * предметные данные в подходящий вид.
+ * Creates presentation tools for the terminal. The application selects the fields and maps domain
+ * data to a suitable view.
  */
 export function createPresentation(): Presentation {
   const viewFactory = createPresentationViewFactory();

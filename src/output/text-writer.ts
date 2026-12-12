@@ -1,22 +1,21 @@
 /**
- * Адаптер записи текста согласует завершение синхронных и асинхронных операций с готовностью
- * приёмника к следующей записи.
+ * Coordinates synchronous and asynchronous writes with the sink's readiness for more data.
  *
- * Для потоков Node.js он отслеживает подтверждение записи, освобождение буфера, закрытие и ошибки.
- * Выбор потока и формирование текста выполняют другие модули.
+ * For Node.js streams, the adapter tracks write acknowledgments, backpressure, closure and errors.
+ * Other modules select the stream and produce the text.
  */
 
 import { Writable } from 'node:stream';
 
-/** Приёмник текста с синхронной или асинхронной записью. */
+/** A text sink that supports synchronous or asynchronous writes. */
 export type TextWriter = {
   write(chunk: string): unknown | Promise<unknown>;
 };
 
-/** Минимальный интерфейс приёмника, который может приостановить запись до события drain. */
+/** A minimal sink that can signal backpressure until a drain event. */
 export type BackpressureTextSink = {
   write(chunk: string): unknown;
-  /** Позволяет дождаться свободного места в буфере после возврата false. */
+  /** Lets the writer wait for buffer space after write returns false. */
   once?(event: 'drain', listener: () => void): unknown;
 };
 
@@ -35,16 +34,17 @@ type EventedBackpressureTextSink = BackpressureTextSink & {
 };
 
 /**
- * Создаёт адаптер для последовательной записи текста. Для Writable он ждёт подтверждения каждой
- * записи и при необходимости события drain. Для остальных приёмников дожидается возвращённого
- * Promise или события drain при возврате false и наличии метода once.
+ * Creates a writer for sequential use. For a Node.js Writable, it waits for each write callback
+ * and, when necessary, the drain event. For other sinks, it awaits a returned promise. If write
+ * returns false and the sink supports once, the writer waits for drain.
  *
- * Если подписка недоступна, возврат false завершает запись синхронно. При наличии once и off ошибка
- * или закрытие до drain прерывают ожидание. Уже закрытые потоки отклоняют запись.
+ * Without event support, a false return value completes the write synchronously. If the sink
+ * supports both once and off, an error or close event before drain rejects the write. Writes to
+ * closed streams also fail.
  */
 export function createBackpressureTextWriter(sink: BackpressureTextSink): TextWriter {
   return {
-    /** Выбирает протокол подтверждения по типу приёмника и возвращаемому значению write. */
+    /** Determines how to await completion from the sink type and the return value of write. */
     async write(chunk: string): Promise<void> {
       if (sink instanceof Writable) {
         if (sink.errored) {
@@ -93,13 +93,13 @@ export function createBackpressureTextWriter(sink: BackpressureTextSink): TextWr
   };
 }
 
-/** Подписывается на события до вызова write, чтобы не потерять синхронную ошибку или закрытие. */
+/** Subscribes before calling write to catch synchronous errors and close events. */
 function writeNodeStream(sink: Writable, chunk: string): Promise<void> {
   return new Promise((resolve, reject) => {
     let acknowledged = false;
     let drained = false;
 
-    /** Снимает только подписки текущей записи, сохраняя слушателей приложения. */
+    /** Removes only this write's listeners, preserving the application's listeners. */
     function cleanup(): void {
       sink.off('error', fail);
       sink.off('close', close);
@@ -107,7 +107,7 @@ function writeNodeStream(sink: Writable, chunk: string): Promise<void> {
       sink.off('drain', drain);
     }
 
-    /** Завершает запись после подтверждения и освобождения буфера независимо от порядка событий. */
+    /** Completes the write once it is acknowledged and the buffer is ready, in either order. */
     function complete(): void {
       if (acknowledged && drained) {
         cleanup();
@@ -115,26 +115,26 @@ function writeNodeStream(sink: Writable, chunk: string): Promise<void> {
       }
     }
 
-    /** Отклоняет запись с исходной ошибкой и снимает оставшиеся подписки. */
+    /** Rejects the write with the original error and removes the remaining listeners. */
     function fail(error: unknown): void {
       cleanup();
       reject(error);
     }
 
-    /** При преждевременном закрытии предпочитает ошибку самого потока. */
+    /** Uses the stream's own error when available on premature closure. */
     function close(): void {
       fail(sink.errored ?? new Error('Writable sink closed before write completed'));
     }
 
-    /** Отмечает готовность буфера. Подтверждение записи может прийти позже. */
+    /** Marks the buffer ready. The write callback may still be pending. */
     function drain(): void {
       drained = true;
       complete();
     }
 
-    /** При завершении потока отличает успешную последнюю запись от неподтверждённой. */
+    /** Checks whether the stream acknowledged its final write before finishing. */
     function finish(): void {
-      // После end() событие drain может не прийти даже при успешной последней записи.
+      // After end(), a successful final write may never emit drain.
       if (acknowledged) {
         drain();
       }
@@ -151,8 +151,8 @@ function writeNodeStream(sink: Writable, chunk: string): Promise<void> {
     try {
       const accepted = sink.write(chunk, (error) => {
         if (error) {
-          // Node.js вызывает обработчик записи до события error. Оставляем подписку до следующего
-          // такта, даже если у потока нет других слушателей.
+          // Node.js calls the write callback before emitting error. Keep the listener until the
+          // next turn in case the stream has no other error listeners.
           setImmediate(() => fail(error));
           return;
         }
@@ -171,7 +171,7 @@ function writeNodeStream(sink: Writable, chunk: string): Promise<void> {
   });
 }
 
-/** Распознаёт асинхронный результат без требования общей реализации Promise. */
+/** Recognizes a thenable without requiring a particular Promise implementation. */
 function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   return (
     typeof value === 'object'
@@ -181,33 +181,33 @@ function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   );
 }
 
-/** Для приёмника без off устанавливает только одноразовый обработчик готовности. */
+/** Installs only a one-time drain listener on sinks that lack off. */
 function waitForDrain(sink: DrainableBackpressureTextSink): Promise<void> {
   return new Promise((resolve) => {
     sink.once('drain', resolve);
   });
 }
 
-/** Проверяет наличие подписки перед ожиданием освобождения буфера. */
+/** Checks that the sink supports event subscriptions before waiting for drain. */
 function isDrainableBackpressureTextSink(
   sink: BackpressureTextSink
 ): sink is DrainableBackpressureTextSink {
   return typeof sink.once === 'function';
 }
 
-/** Ожидает первое из событий готовности, ошибки и закрытия без остаточных подписок. */
+/** Waits for the first drain, error or close event and removes the remaining listeners. */
 function waitForEventedDrain(sink: EventedBackpressureTextSink): Promise<void> {
   return new Promise((resolve, reject) => {
     let settled = false;
 
-    /** Освобождает обработчики всех трёх конкурирующих событий. */
+    /** Removes listeners for all three events. */
     function cleanup(): void {
       sink.off('drain', handleDrain);
       sink.off('error', handleError);
       sink.off('close', handleClose);
     }
 
-    /** Учитывает только первое событие, даже при повторном входе во время отписки. */
+    /** Handles only the first event, even if removing a listener triggers another event. */
     function settle(action: () => void): void {
       if (settled) {
         return;
@@ -218,17 +218,17 @@ function waitForEventedDrain(sink: EventedBackpressureTextSink): Promise<void> {
       action();
     }
 
-    /** Разрешает продолжить вывод после освобождения буфера. */
+    /** Resumes output when the buffer has space. */
     function handleDrain(): void {
       settle(resolve);
     }
 
-    /** Передаёт вызывающему коду исходную ошибку приёмника. */
+    /** Propagates the original sink error to the caller. */
     function handleError(error: unknown): void {
       settle(() => reject(error));
     }
 
-    /** Прерывает ожидание, если приёмник закрылся до освобождения буфера. */
+    /** Stops waiting if the sink closes before drain. */
     function handleClose(): void {
       settle(() => reject(new Error('Writable sink closed before drain')));
     }
@@ -239,7 +239,7 @@ function waitForEventedDrain(sink: EventedBackpressureTextSink): Promise<void> {
   });
 }
 
-/** Для конкурирующих подписок необходима возможность удалить слушатели остальных событий. */
+/** Waiting for several events requires a way to remove the listeners for the other events. */
 function isEventedBackpressureTextSink(
   sink: BackpressureTextSink
 ): sink is EventedBackpressureTextSink {

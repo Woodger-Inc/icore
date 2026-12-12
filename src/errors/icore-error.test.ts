@@ -19,30 +19,30 @@ class ForeignBrandedIcoreError extends Error {
 
 describe('IcoreError', () => {
   function assertStaticDetailsContract(code: 'DUPLICATE_COMMAND' | 'UNKNOWN_COMMAND'): void {
-    // @ts-expect-error Сначала нужно сузить тип кода до конкретного варианта.
+    // @ts-expect-error Narrow the error code to a single variant first.
     new IcoreError(code, 'Bad command', { command: 'jobs' });
 
     const exact = new IcoreError('DUPLICATE_COMMAND', 'duplicate', { command: 'jobs' });
     const literal: 'DUPLICATE_COMMAND' = exact.code;
     void literal;
 
-    // @ts-expect-error Третий аргумент с данными ошибки обязателен.
+    // @ts-expect-error The third argument must supply error details.
     new IcoreError('DUPLICATE_COMMAND', 'duplicate command');
 
     new IcoreError('DUPLICATE_COMMAND', 'duplicate command', {
-      // @ts-expect-error Поля должны соответствовать выбранному коду.
+      // @ts-expect-error The fields must match the selected code.
       argument: '--format',
       option: 'format'
     });
 
-    // @ts-expect-error Для несовпадения путей нужно указать ожидаемый путь.
+    // @ts-expect-error A path mismatch requires the expected path.
     const details: IcoreErrorDetails<'UNKNOWN_COMMAND'> = {
       reason: 'path-mismatch',
       command: 'users',
       positionals: ['unknown']
     };
 
-    // @ts-expect-error Обязательный аргумент требует указания его вида.
+    // @ts-expect-error A missing argument must be identified as an option or a positional.
     const requiredDetails: IcoreErrorDetails<'EXPECTED_REQUIRED_ARGUMENT'> = {
       argument: '--token',
       option: 'token'

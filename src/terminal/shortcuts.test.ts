@@ -60,7 +60,7 @@ describe('createTerminalApp', () => {
     const app = createTerminalApp({
       commands: createCommands([]),
       shortcuts: {
-        // @ts-expect-error В JavaScript результат обработчика может иметь произвольный тип.
+        // @ts-expect-error A JavaScript handler can return a value of any type.
         version: () => 42
       },
       output: createOutput({

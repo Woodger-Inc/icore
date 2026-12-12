@@ -1,9 +1,9 @@
 /**
- * Реестр выбирает самый длинный путь до разбора опций. Ошибка выбранной команды исключает повторный
- * поиск по более короткому пути.
+ * The registry selects the longest matching path before parsing options. If validation fails, the
+ * error stays with that command and the search stops.
  *
- * Модуль проверяет входные данные, связывает подготовленный вызов с реестром и передаёт его
- * обработчику. Ресурсами, выводом и прикладными правилами управляют другие слои.
+ * This module validates input, binds each prepared invocation to its registry and passes it to the
+ * handler. Other layers manage resources, output and application rules.
  */
 
 import { isShortcutToken, parseArgv, validateAliases } from '../argv/parser';
@@ -47,14 +47,14 @@ declare class PreparationIdentity {
   private readonly prepared: void;
 }
 
-/** Список зарегистрированных команд и их основных имён в порядке регистрации. */
+/** Registered commands and their canonical names in registration order. */
 export type CommandRegistry<T extends readonly DefinedCommand[]> = {
   readonly [registryBrand]: true;
   readonly commands: Readonly<T>;
   readonly commandNames: readonly CommandName<T[number]>[];
 };
 
-/** Выбранная команда, фактический путь вызова и оставшиеся позиционные аргументы. */
+/** The selected command, the path used to invoke it and the remaining positional arguments. */
 export type ResolvedCommand<C extends DefinedCommand> = {
   readonly name: CommandName<C>;
   readonly path: C['path'];
@@ -63,55 +63,55 @@ export type ResolvedCommand<C extends DefinedCommand> = {
   readonly positionals: readonly string[];
 };
 
-/** Проверенный вызов одной команды. Право запуска принадлежит подготовившему его реестру. */
+/** A validated invocation. Only the registry that prepared it can run it. */
 export type PreparedRoute<C extends DefinedCommand> =
   PreparationIdentity & ResolvedCommand<C> & PreparedCommandInput<C['options']> & {
     readonly payload: CommandPayload<C>;
     readonly metadata: C['metadata'];
   };
 
-/** Каждый путь сохраняет связь со своей схемой, результатом подготовки и контекстом. */
+/** Preserves the link between each command path and its schema, payload and context. */
 export type PreparedCommand<C extends DefinedCommand> =
   C extends DefinedCommand ? PreparedRoute<C> : never;
 
 /**
- * Операции одного реестра. При отдельном запуске приложение само управляет контекстом и выводом.
+ * Operations bound to one registry. Callers that run commands directly manage context and output.
  */
 export type Commands<T extends readonly DefinedCommand[]> = {
   readonly definitions: Readonly<T>;
   readonly names: readonly CommandName<T[number]>[];
   readonly registry: CommandRegistry<T>;
-  /** Ищет команду среди уже выделенных позиционных аргументов. */
+  /** Finds a command in previously parsed positional arguments. */
   readonly resolve: (positionals: readonly string[]) => ResolvedCommand<T[number]>;
-  /** Выбирает путь и отделяет опции по схеме команды без вызова prepare. */
+  /** Selects a path and parses options using its schema without calling prepare. */
   readonly resolveFromArgs: (args: readonly string[]) => ResolvedCommand<T[number]>;
-  /** Проверяет аргументы и готовит данные до создания контекста. */
+  /** Validates arguments and prepares the payload before context creation. */
   readonly prepare: (args: readonly string[]) => Promise<PreparedCommand<T[number]>>;
-  /** Принимает только исходный вызов, подготовленный этим реестром. */
+  /** Accepts only the original invocation prepared by this registry. */
   readonly run: <P extends PreparedCommand<T[number]>>(
     prepared: P,
     context: NoInfer<SharedCommandContext<P['command']>>
   ) => Promise<CommandResult<P['command']>>;
-  /** Точный обработчик ещё неизвестен, поэтому нужен общий контекст. */
+  /** Requires a shared context because the handler is still unknown. */
   readonly runFromArgs: (
     args: readonly string[],
     context: SharedCommandContext<T[number]>
   ) => Promise<CommandResult<T[number]>>;
 };
 
-/** Объявление, регистрация и запуск команд с независимыми типами. */
+/** Defines, registers and runs commands with independent types. */
 export type Command = {
   define: typeof defineCommand;
   registry: typeof createCommands;
   run: typeof runCommand;
 };
 
-/** Конструктор с общими типами приложения. Принимает только собственные дескрипторы. */
+/** A builder that shares application types across commands and accepts only its own descriptors. */
 export type BoundCommand<T extends CommandTypeBindings> = {
   define: BoundDefineCommand<T>;
-  /** Проверяет происхождение всех команд до создания реестра. */
+  /** Checks that the builder created every command before creating the registry. */
   registry<const D extends readonly BoundDefinition<T>[]>(definitions: D): Commands<D>;
-  /** Проверяет принадлежность команды даже при запуске без явной регистрации. */
+  /** Checks command ownership even when running without explicit registration. */
   run<C extends BoundDefinition<T>>(
     command: C,
     args: readonly string[],
@@ -129,8 +129,8 @@ const preparedOwners = new WeakMap<object, object>();
 const requiresMetadata = new WeakSet<DefinedCommand>();
 
 /**
- * Проверяет дескрипторы, короткие имена опций и уникальность путей. Изменения исходного списка
- * после регистрации не влияют на состав реестра.
+ * Checks descriptors, short aliases and path uniqueness. Later changes to the input list leave the
+ * set of registered commands unchanged.
  */
 export function defineCommandRegistry<const T extends readonly DefinedCommand[]>(
   commands: T
@@ -150,7 +150,7 @@ export function defineCommandRegistry<const T extends readonly DefinedCommand[]>
   return registry;
 }
 
-/** Создаёт неизменяемый набор операций, связанных с одним реестром. */
+/** Creates an immutable set of operations bound to one registry. */
 export function createCommands<const T extends readonly DefinedCommand[]>(
   definitions: T
 ): Commands<T> {
@@ -159,23 +159,23 @@ export function createCommands<const T extends readonly DefinedCommand[]>(
     definitions: registry.commands,
     names: registry.commandNames,
     registry,
-    /** Использует готовые позиционные аргументы без повторного разбора. */
+    /** Uses the supplied positional arguments without parsing them again. */
     resolve(positionals) {
       return resolveCommand(registry, positionals);
     },
-    /** Сохраняет фактически использованный путь, в том числе альтернативный. */
+    /** Preserves the path used to invoke the command, including aliases. */
     resolveFromArgs(args) {
       return resolveCommandFromArgs(registry, args);
     },
-    /** Подготавливает вызов без обращения к сервисам из контекста. */
+    /** Prepares an invocation without using services from the context. */
     prepare(args) {
       return prepareCommandFromArgs(registry, args);
     },
-    /** Проверяет принадлежность вызова перед передачей контекста. */
+    /** Checks registry ownership before passing the context to the handler. */
     run(prepared, context) {
       return runPreparedCommand(registry, prepared, context);
     },
-    /** Выполняет подготовку и запуск с общим контекстом приложения. */
+    /** Prepares and runs a command with the shared application context. */
     runFromArgs(args, context) {
       return runCommandFromRegistry(registry, args, context);
     }
@@ -184,26 +184,26 @@ export function createCommands<const T extends readonly DefinedCommand[]>(
   return Object.freeze(commands);
 }
 
-/** Предоставляет операции объявления, регистрации и прямого запуска отдельных команд. */
+/** Provides operations to define, register and run individual commands directly. */
 export function createCommand(): Command {
   return { define: defineCommand, registry: createCommands, run: runCommand };
 }
 
-/** Требует метаданные как при объявлении, так и после подготовки вызова. */
+/** Requires metadata both at definition time and after preparation. */
 function createCommandWithTypes<T extends CommandTypeBindings>(
   options: { metadataRequired: true }
 ): BoundCommand<T & { metadataRequired: true }>;
-/** Разрешает команды без метаданных, если типы приложения их не требуют. */
+/** Allows commands to omit metadata when the application types make it optional. */
 function createCommandWithTypes<T extends CommandTypeBindings & { metadataRequired?: false }>():
   BoundCommand<T>;
-/** Связывает команды с экземпляром конструктора, даже если типы двух конструкторов совпадают. */
+/** Binds commands to a specific builder instance even when two builders share the same types. */
 function createCommandWithTypes(
   options?: { metadataRequired: true }
 ): BoundCommand<CommandTypeBindings> {
   const members = new WeakSet<DefinedCommand>();
   const metadataRequired = options?.metadataRequired === true;
 
-  /** Отклоняет дескриптор, выданный другим конструктором с теми же типами. */
+  /** Rejects descriptors from other builders even when their types match. */
   function check(command: DefinedCommand): void {
     if (!members.has(command)) {
       throw new TypeError('Expected a command from this builder');
@@ -211,7 +211,7 @@ function createCommandWithTypes(
   }
 
   return {
-    /** Добавляет дескриптор в набор допустимых только после проверки обязательных метаданных. */
+    /** Records the descriptor only after checking for required metadata. */
     define: ((input: Parameters<typeof defineCommand>[0]) => {
       const command = defineCommand(input);
 
@@ -227,13 +227,13 @@ function createCommandWithTypes(
 
       return command as BoundDefinition<CommandTypeBindings>;
     }) as BoundDefineCommand<CommandTypeBindings>,
-    /** Проверяет весь список до регистрации, чтобы исключить смешение конструкторов. */
+    /** Checks every descriptor before registration to prevent mixing builders. */
     registry(definitions) {
       definitions.forEach(check);
 
       return createCommands(definitions);
     },
-    /** Для прямого запуска действует та же проверка принадлежности, что и для регистрации. */
+    /** Checks that this builder created the command before running it directly. */
     run(command, args, context) {
       check(command);
 
@@ -244,7 +244,7 @@ function createCommandWithTypes(
 
 createCommand.withTypes = createCommandWithTypes;
 
-/** Проверяет основное имя команды. Альтернативные пути в список имён не входят. */
+/** Checks the canonical command name. The list of names excludes aliases. */
 export function isCommandName<
   const TCommands extends readonly DefinedCommand[]
 >(
@@ -255,9 +255,7 @@ export function isCommandName<
     && registry.commandNames.includes(value as CommandName<TCommands[number]>);
 }
 
-/**
- * Уточняет тип подготовленного вызова по основному имени, включая вызовы по альтернативному пути.
- */
+/** Narrows a prepared command by canonical name even when invoked through an alias. */
 export function isPreparedCommandName<
   TPrepared extends PreparedCommand<DefinedCommand>,
   TName extends TPrepared['name']
@@ -268,7 +266,7 @@ export function isPreparedCommandName<
   return prepared.name === name;
 }
 
-/** Ищет самый длинный путь в позиционных аргументах, которые уже отделены от опций. */
+/** Finds the longest matching path in positional arguments already separated from options. */
 export function resolveCommand<
   const TCommands extends readonly DefinedCommand[]
 >(
@@ -286,7 +284,7 @@ export function resolveCommand<
   throw createUnknownCommandError(positionals);
 }
 
-/** Результат общего разбора аргументов для команды и флагов справки и версии. */
+/** The shared parse result for a command and its help and version flags. */
 export type Invocation<C extends DefinedCommand> = {
   readonly resolved: ResolvedCommand<C> | undefined;
   readonly positionals: readonly string[];
@@ -294,8 +292,8 @@ export type Invocation<C extends DefinedCommand> = {
 };
 
 /**
- * Сначала выбирает путь, затем разбирает опции только по его схеме. Вызов без команды допустим для
- * служебного флага в корне или у известной группы.
+ * Selects a path before parsing options against its schema. A shortcut at the root or a known group
+ * can run without selecting a command.
  */
 export function parseInvocation<T extends readonly DefinedCommand[]>(
   registry: CommandRegistry<T>,
@@ -345,7 +343,7 @@ export function parseInvocation<T extends readonly DefinedCommand[]>(
   return { resolved, ...argv };
 }
 
-/** Выбирает команду по исходным аргументам без проверки значений опций и вызова обработчиков. */
+/** Selects a command from raw arguments without validating option values or calling hooks. */
 export function resolveCommandFromArgs<T extends readonly DefinedCommand[]>(
   registry: CommandRegistry<T>,
   args: readonly string[]
@@ -359,7 +357,9 @@ export function resolveCommandFromArgs<T extends readonly DefinedCommand[]>(
   return resolved;
 }
 
-/** Проверяет аргументы и выполняет подготовку без запуска обработчика и создания контекста. */
+/**
+ * Validates arguments and prepares the command without running the handler or creating a context.
+ */
 export async function prepareCommandFromArgs<T extends readonly DefinedCommand[]>(
   registry: CommandRegistry<T>,
   args: readonly string[]
@@ -367,7 +367,9 @@ export async function prepareCommandFromArgs<T extends readonly DefinedCommand[]
   return prepareInvocation(registry, parseInvocation(registry, args));
 }
 
-/** Отклоняет копии и вызовы другого реестра до открытия ресурсов и обращения к обработчику. */
+/**
+ * Rejects copies and invocations from other registries before resource acquisition or execution.
+ */
 export function assertPreparedCommand<T extends readonly DefinedCommand[]>(
   registry: CommandRegistry<T>,
   prepared: PreparedCommand<DefinedCommand>
@@ -378,8 +380,7 @@ export function assertPreparedCommand<T extends readonly DefinedCommand[]>(
 }
 
 /**
- * Запускает подготовленную команду в исходном реестре, не повторяя проверку аргументов и подготовку
- * данных.
+ * Runs the prepared command in its original registry without repeating validation or preparation.
  */
 export async function runPreparedCommand<
   T extends readonly DefinedCommand[],
@@ -403,7 +404,7 @@ export async function runPreparedCommand<
   return result as CommandResult<P['command']>;
 }
 
-/** Подготавливает и выполняет команду с общим для реестра контекстом приложения. */
+/** Prepares and runs a command with the context shared by all commands in the registry. */
 export async function runCommandFromRegistry<T extends readonly DefinedCommand[]>(
   registry: CommandRegistry<T>,
   args: readonly string[],
@@ -414,7 +415,7 @@ export async function runCommandFromRegistry<T extends readonly DefinedCommand[]
   return runPreparedCommand(registry, prepared, context);
 }
 
-/** Запускает одну объявленную команду. При несовпадении пути ошибка содержит ожидаемый путь. */
+/** Runs one defined command. A path mismatch reports the expected path. */
 export async function runCommand<C extends DefinedCommand>(
   command: C,
   args: readonly string[],
@@ -440,8 +441,8 @@ export async function runCommand<C extends DefinedCommand>(
 }
 
 /**
- * Проверяет аргументы, вызывает prepare и уточняет метаданные. Связь с реестром возникает только
- * после успешной подготовки.
+ * Validates arguments, calls prepare and resolves metadata. The registry takes ownership of the
+ * invocation only after preparation succeeds.
  */
 export async function prepareInvocation<T extends readonly DefinedCommand[]>(
   registry: CommandRegistry<T>,
@@ -505,12 +506,12 @@ export async function prepareInvocation<T extends readonly DefinedCommand[]>(
   return prepared;
 }
 
-/** Составляет публичное имя из сегментов пути. */
+/** Joins the path segments to form the public command name. */
 function commandPathToName(path: readonly string[]): string {
   return path.join(' ');
 }
 
-/** Строит общий список основных и альтернативных путей в порядке убывания длины. */
+/** Lists canonical paths and aliases together, longest first. */
 function createCommandRoutes<TCommand extends DefinedCommand>(
   commands: readonly TCommand[]
 ): CommandRoute<TCommand>[] {
@@ -530,7 +531,7 @@ function createCommandRoutes<TCommand extends DefinedCommand>(
   );
 }
 
-/** Проверяет уникальность имени для обоих видов путей перед добавлением. */
+/** Checks for name collisions across canonical paths and aliases before adding a route. */
 function appendCommandRoute<TCommand extends DefinedCommand>(
   routes: CommandRoute<TCommand>[],
   commandNames: Set<string>,
@@ -550,7 +551,7 @@ function appendCommandRoute<TCommand extends DefinedCommand>(
   });
 }
 
-/** Возвращает маршруты только по исходному объекту реестра. */
+/** Looks up routes by the identity of the original registry object. */
 function commandRoutes<
   const TCommands extends readonly DefinedCommand[]
 >(
@@ -565,7 +566,7 @@ function commandRoutes<
   return cached as readonly CommandRoute<TCommands[number]>[];
 }
 
-/** Находит флаг, прервавший совпадающий путь, чтобы указать его в сообщении об ошибке. */
+/** Finds the flag that interrupted an otherwise matching path so the error can name it. */
 function findOptionBeforeMatchingCommandPath<
   TCommand extends DefinedCommand
 >(
@@ -591,7 +592,7 @@ function findOptionBeforeMatchingCommandPath<
   return undefined;
 }
 
-/** Выбирает первый совпавший префикс в списке, отсортированном по длине пути. */
+/** Selects the first matching prefix from routes sorted by descending path length. */
 function findMatchingRawCommandRoute<TCommand extends DefinedCommand>(
   routes: readonly CommandRoute<TCommand>[],
   args: readonly string[]
@@ -605,7 +606,7 @@ function findMatchingRawCommandRoute<TCommand extends DefinedCommand>(
   return undefined;
 }
 
-/** Отделяет фактический путь вызова от аргументов, сохраняя основное имя команды. */
+/** Separates the matched path from the remaining arguments and preserves the canonical name. */
 function resolveCommandRoute<TCommand extends DefinedCommand>(
   route: CommandRoute<TCommand>,
   positionals: readonly string[]
@@ -628,7 +629,7 @@ function resolveCommandRoute<TCommand extends DefinedCommand>(
   };
 }
 
-/** Возвращает остаток аргументов только при полном совпадении пути. */
+/** Returns the remaining arguments only if the entire path matches. */
 function resolveMatchingCommandPositionals(
   path: readonly string[],
   positionals: readonly string[]
@@ -642,12 +643,14 @@ function resolveMatchingCommandPositionals(
   return positionals.slice(path.length);
 }
 
-/** Обозначает отсутствие команды явно для диагностики пустого ввода. */
+/** Marks the missing command explicitly in diagnostics for empty input. */
 function formatCommandPositionals(positionals: readonly string[]): string {
   return positionals.length === 0 ? '<empty>' : positionals.join(' ');
 }
 
-/** Сравнивает начало аргументов с путём без разбора и выделения остатка. */
+/**
+ * Compares the argument prefix with the path without parsing or copying the remaining arguments.
+ */
 function commandPathMatchesArgs(path: readonly string[], args: readonly string[]): boolean {
   for (let index = 0; index < path.length; index += 1) {
     if (args[index] !== path[index]) {
@@ -658,7 +661,7 @@ function commandPathMatchesArgs(path: readonly string[], args: readonly string[]
   return true;
 }
 
-/** Выделяет возможный путь до первого флага при поиске группы команд. */
+/** Collects the words before the first flag to identify a possible command group. */
 function commandPositionalsBeforeOptions(args: readonly string[]): string[] {
   const positionals: string[] = [];
 
@@ -673,12 +676,12 @@ function commandPositionalsBeforeOptions(args: readonly string[]): string[] {
   return positionals;
 }
 
-/** Одиночный дефис сохраняет значение позиционного аргумента. */
+/** A lone dash counts as a positional argument. */
 function isOptionBeforeCommand(arg: string): boolean {
   return arg !== '-' && arg.startsWith('-');
 }
 
-/** При прямом вызове сохраняет ожидаемый путь и полученные аргументы. */
+/** Records the expected path and the arguments supplied to a direct invocation. */
 function createCommandPathMismatchError(
   path: CommandPath,
   positionals: readonly string[]
@@ -697,7 +700,7 @@ function createCommandPathMismatchError(
   );
 }
 
-/** Сохраняет введённые слова для диагностики неизвестной команды. */
+/** Preserves the input words for the unknown command error. */
 function createUnknownCommandError(positionals: readonly string[]): IcoreError<'UNKNOWN_COMMAND'> {
   const command = formatCommandPositionals(positionals);
 
@@ -712,7 +715,7 @@ function createUnknownCommandError(positionals: readonly string[]): IcoreError<'
   );
 }
 
-/** Указывает флаг, переданный до завершения пути команды. */
+/** Identifies the flag that appeared before the end of the command path. */
 function createUnexpectedArgumentError(argument: string): IcoreError<'UNEXPECTED_ARGUMENT'> {
   return new IcoreError(
     'UNEXPECTED_ARGUMENT',
@@ -724,7 +727,7 @@ function createUnexpectedArgumentError(argument: string): IcoreError<'UNEXPECTED
   );
 }
 
-/** Сообщает о конфликте путей на этапе регистрации. */
+/** Reports a path collision during registration. */
 function createDuplicateCommandError(command: string): IcoreError<'DUPLICATE_COMMAND'> {
   return new IcoreError(
     'DUPLICATE_COMMAND',

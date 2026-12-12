@@ -1,9 +1,8 @@
 /**
- * Модуль распознаёт флаги справки и версии в уже разобранных аргументах и проверяет конфликты со
- * схемами команд.
+ * Detects help and version flags in parsed arguments and checks for conflicts with command schemas.
  *
- * Приложение задаёт текст, а терминал отвечает за вывод. Подготовка команды и открытие ресурсов для
- * этих флагов не нужны.
+ * The application supplies the text and the terminal writes it. These shortcuts skip command
+ * preparation and resource acquisition.
  */
 
 import { validateAliases } from '../argv/parser';
@@ -12,24 +11,21 @@ import { CliUsageError } from '../errors/cli-usage-error';
 import { parseOptionsSubsetDetailed } from '../options/parser';
 import type { OptionsSchema } from '../options/schema';
 
-/** Подключение обработчика резервирует полное и короткое имена соответствующего флага. */
+/** Enabling a handler reserves both the long and short names of its flag. */
 export type TerminalShortcuts<C extends DefinedCommand> = {
-  /**
-   * Для корня и группы команда отсутствует. При вызове по альтернативному пути передаётся именно
-   * он.
-   */
+  /** Root and group requests have no command. Help preserves the alias path when supplied. */
   help?(target: { path: readonly string[]; command: C | undefined }): string | Promise<string>;
-  /** Возвращает готовый текст версии без привязки к команде. */
+  /** Returns ready-to-write version text independently of any command. */
   version?(): string | Promise<string>;
 };
 
 export type Shortcut = {
   name: 'help' | 'version';
-  /** Вычисляет текст только на этапе вывода, после проверки флагов. */
+  /** Produces the text at output time, after flag validation. */
   render(): string | Promise<string>;
 };
 
-/** Резервирует имена включённых флагов и отклоняет конфликты при создании приложения. */
+/** Reserves enabled flag names and rejects conflicts during app creation. */
 export function shortcutOptions<C extends DefinedCommand>(
   commands: readonly C[],
   shortcuts: TerminalShortcuts<C>
@@ -58,8 +54,8 @@ export function shortcutOptions<C extends DefinedCommand>(
 }
 
 /**
- * Выбирает один служебный флаг и отклоняет неизвестные опции. Без такого флага проверку аргументов
- * продолжает выбранная команда.
+ * Selects a single shortcut and rejects unknown options. Without a shortcut, the selected command
+ * continues argument validation.
  */
 export function selectShortcut<C extends DefinedCommand>(
   invocation: Invocation<C>,
@@ -91,7 +87,7 @@ export function selectShortcut<C extends DefinedCommand>(
 
     return {
       name: 'help',
-      /** Передаёт в справку введённый путь, даже если он отличается от основного. */
+      /** Passes the path the caller used to the help handler, including aliases. */
       render: () => render({
         path: target?.matchedPath ?? invocation.positionals,
         command: target?.command

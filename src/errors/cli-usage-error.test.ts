@@ -18,7 +18,7 @@ class ForeignBrandedCliUsageError extends Error {
   }
 }
 
-// Экземпляр из другой копии пакета имеет общую метку, но другой прототип.
+// A second copy of the package uses the same brand and a different prototype.
 function createForeignIcoreError(): Error {
   const error = Object.assign(new Error('Unknown command: missing'), {
     name: 'IcoreError',

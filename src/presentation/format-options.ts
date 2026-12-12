@@ -1,18 +1,18 @@
 /**
- * Модуль определяет допустимые форматы вывода, общую схему опции --format и проверку её значений.
+ * Defines the supported output formats, the shared --format option schema and its type guard.
  *
- * Преобразование результата в текст и запуск команд выполняют другие модули.
+ * Other modules render results and run commands.
  */
 
 import type { OptionsSchema } from '../options/schema';
 
-/** Тип формата выводится из общего списка. */
+/** The format type inferred from the shared list. */
 export type PresentationFormat = typeof presentationFormats[number];
 
-/** Форматы, доступные встроенным средствам представления. */
+/** Formats supported by the built-in renderers. */
 export const presentationFormats = ['json', 'table', 'csv'] as const;
 
-/** Общая схема опции --format. Если значение не задано, используется таблица. */
+/** Shared schema for --format. The default is a text table. */
 export const presentationFormatOptions = {
   format: {
     type: 'string',
@@ -21,7 +21,7 @@ export const presentationFormatOptions = {
   }
 } as const satisfies OptionsSchema;
 
-/** Проверяет строку по общему списку поддерживаемых форматов. */
+/** Checks a string against the shared list of supported formats. */
 export function isPresentationFormat(value: unknown): value is PresentationFormat {
   return typeof value === 'string'
     && presentationFormats.includes(value as PresentationFormat);

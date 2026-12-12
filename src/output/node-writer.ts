@@ -1,8 +1,8 @@
 /**
- * Модуль подключает потоки Node.js к механизму записи текста.
+ * Connects Node.js streams to the text writer.
  *
- * Выбор системного потока остаётся здесь, ожидание записи выполняет адаптер, а содержимое текста
- * определяет приложение.
+ * This module selects the process stream. The adapter waits for writes to complete and the
+ * application supplies the text.
  */
 
 import {
@@ -11,12 +11,12 @@ import {
   type TextWriter
 } from './text-writer';
 
-/** Создаёт адаптер для переданного канала или стандартного вывода процесса. */
+/** Creates a writer for the supplied sink or process.stdout. */
 export function createStdoutWriter(stdout: BackpressureTextSink = process.stdout): TextWriter {
   return createBackpressureTextWriter(stdout);
 }
 
-/** Создаёт адаптер для переданного канала или стандартного потока ошибок процесса. */
+/** Creates a writer for the supplied sink or process.stderr. */
 export function createStderrWriter(stderr: BackpressureTextSink = process.stderr): TextWriter {
   return createBackpressureTextWriter(stderr);
 }

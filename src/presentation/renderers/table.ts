@@ -1,15 +1,14 @@
 /**
- * Модуль вычисляет ширину столбцов и выравнивает подготовленные строки текстовой таблицы.
+ * Computes column widths and aligns prepared rows in a text table.
  *
- * Выбор столбцов и прикладное форматирование значений выполняются до передачи строк в этот модуль.
+ * The caller selects columns and formats application values before passing in the rows.
  */
 
 import type { TextTableRow } from '../view';
 
 /**
- * Выравнивает ячейки по длине строк JavaScript. Ширина символов на экране может отличаться из-за
- * управляющих последовательностей ANSI, эмодзи, комбинируемых символов, табуляции и полноширинных
- * знаков.
+ * Aligns cells by JavaScript string length. ANSI escape sequences, emoji, combining characters,
+ * tabs and full-width characters can make the displayed width differ.
  */
 export function renderTextTable(rows: readonly TextTableRow[]): string {
   if (rows.length === 0) {

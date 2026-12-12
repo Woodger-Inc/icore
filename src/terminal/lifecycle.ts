@@ -1,20 +1,19 @@
 /**
- * Модуль управляет ресурсами одного подготовленного вызова. Он сохраняет их до завершения вывода и
- * освобождает в обратном порядке, включая случай частичного создания контекста.
+ * Manages resources for a single prepared invocation. Resources stay available through output and
+ * are released in reverse order, even if context creation fails partway through.
  *
- * Способ открытия ресурсов определяет приложение. Разбор команды и вывод диагностики остаются за
- * пределами этого модуля.
+ * The application decides how to acquire resources. Other modules parse commands and report errors.
  */
 
 import type { TerminalOutputAttempt } from './app';
 
 type Cleanup = () => void | Promise<void>;
 
-/** Область регистрации освобождаемых ресурсов одного вызова команды. */
+/** Registers cleanup callbacks for a single command invocation. */
 export type ResourceScope = {
   /**
-   * Принимает функцию освобождения ресурса только во время создания контекста.
-   * Терминал вызывает функции в обратном порядке регистрации.
+   * Accepts cleanup callbacks only during context creation. The terminal runs them in reverse
+   * registration order.
    */
   defer(cleanup: Cleanup): void;
 };
@@ -25,8 +24,8 @@ type Failure = {
 };
 
 /**
- * Создаёт контекст, выполняет команду и дожидается вывода. При нескольких сбоях возвращает
- * AggregateError с первичной ошибкой в начале списка и сохраняет её фазу.
+ * Creates the context, runs the command and waits for output. For multiple failures, the result
+ * preserves the primary failure's phase and lists its error first in the AggregateError.
  */
 export async function runWithResources<Context>(
   acquire: (scope: ResourceScope) => Context | Promise<Context>,
@@ -37,7 +36,7 @@ export async function runWithResources<Context>(
   let phase: Failure['phase'] = 'acquire';
   let failure: Failure | undefined;
   const scope: ResourceScope = {
-    /** Отклоняет поздние регистрации, чтобы список не менялся при освобождении ресурсов. */
+    /** Rejects late registrations so the callback list stays fixed during cleanup. */
     defer(cleanup) {
       if (phase !== 'acquire') {
         throw new Error('Resource registration is closed');

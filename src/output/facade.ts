@@ -1,43 +1,41 @@
 /**
- * Модуль создаёт каналы стандартного вывода и диагностики. Запись результата идёт в stdout, запись
- * ошибки в stderr.
+ * Routes results to stdout and diagnostics to stderr.
  *
- * Форматирование, выбор сообщений и обработка команд остаются в вызывающем коде.
+ * The caller handles commands, chooses messages and formats the text.
  */
 
 import { createStderrWriter, createStdoutWriter } from './node-writer';
 import type { BackpressureTextSink, TextWriter } from './text-writer';
 
-/** Операции вывода с прямым доступом к обоим каналам. */
+/** Output operations with direct access to both channels. */
 export type Output = {
-  /** Передаёт текст в stdout без добавления перевода строки. */
+  /** Writes text to stdout without appending a newline. */
   write(chunk: string): unknown | Promise<unknown>;
-  /** Передаёт сообщение в stderr независимо от основного вывода. */
+  /** Writes a diagnostic to stderr independently of the main output. */
   error(chunk: string): unknown | Promise<unknown>;
   stdout: TextWriter;
   stderr: TextWriter;
 };
 
-/** Неуказанные каналы используют соответствующие потоки процесса. */
+/** Each omitted channel defaults to the corresponding process stream. */
 export type OutputOptions = {
   stdout?: BackpressureTextSink;
   stderr?: BackpressureTextSink;
 };
 
 /**
- * Связывает вывод результата и диагностики с отдельными приёмниками. Ожидайте завершения каждой
- * записи перед следующей.
+ * Connects results and diagnostics to separate sinks. Await each write before starting the next.
  */
 export function createOutput(options: OutputOptions = {}): Output {
   const stdout = createStdoutWriter(options.stdout);
   const stderr = createStderrWriter(options.stderr);
 
   return {
-    /** Позволяет дождаться завершения записи в stdout. */
+    /** Returns the writer's result so the caller can await the stdout write. */
     write(chunk) {
       return stdout.write(chunk);
     },
-    /** Передаёт ошибку в отдельный канал и сохраняет отказ записи в stderr. */
+    /** Sends diagnostics to stderr and propagates write failures. */
     error(chunk) {
       return stderr.write(chunk);
     },

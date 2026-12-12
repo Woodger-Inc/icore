@@ -1,18 +1,17 @@
 /**
- * Модуль формирует CSV из подготовленных строк. Он разделяет ячейки запятыми и экранирует
- * специальные символы.
+ * Renders prepared rows as CSV, separating fields with commas and escaping special characters.
  *
- * Состав столбцов и преобразование прикладных данных определяет вызывающий код.
+ * The caller chooses the columns and maps application data to cells.
  */
 
 import type { CsvCell, CsvRow } from '../view';
 
-/** Формирует одну строку CSV без завершающего перевода строки. */
+/** Renders a single CSV row without a trailing newline. */
 export function renderCsvRow(values: CsvRow): string {
   return values.map(renderCsvValue).join(',');
 }
 
-/** Завершает непустой набор строк переводом строки. Для пустого набора возвращает пустой текст. */
+/** Appends a newline after the last row. An empty input produces an empty string. */
 export function renderCsv(rows: readonly CsvRow[]): string {
   if (rows.length === 0) {
     return '';
@@ -21,10 +20,7 @@ export function renderCsv(rows: readonly CsvRow[]): string {
   return `${rows.map(renderCsvRow).join('\n')}\n`;
 }
 
-/**
- * Заключает ячейку с запятой, кавычкой или переносом строки в кавычки и удваивает внутренние
- * кавычки.
- */
+/** Quotes fields containing commas, quotes or line breaks and doubles embedded quotes. */
 function renderCsvValue(value: CsvCell): string {
   const text = String(value);
 

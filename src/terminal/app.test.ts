@@ -123,11 +123,11 @@ describe('createTerminalApp', () => {
     assert.deepEqual(memory.read(), { stdout: 'okok', stderr: '' });
 
     function checkAppBindings(): void {
-      // @ts-expect-error Команды выбираются при создании приложения.
+      // @ts-expect-error The app binds its commands at construction.
       app.commands = replacement;
-      // @ts-expect-error Новый канал вывода требует отдельного экземпляра приложения.
+      // @ts-expect-error Replacing the output channel requires a new app instance.
       app.output = createOutput();
-      // @ts-expect-error Способ представления закреплён за экземпляром приложения.
+      // @ts-expect-error The presentation facade is fixed for this app instance.
       app.presentation = createPresentation();
     }
 
@@ -316,11 +316,11 @@ describe('createTerminalApp', () => {
     assert.equal(memory.read().stderr, '');
 
     function assertContextContract(selected: PreparedCommand<typeof account>): void {
-      // @ts-expect-error Нельзя подменить фабрику контекста при запуске.
+      // @ts-expect-error A caller cannot override the context factory at execution time.
       void app.runPrepared(selected, { projectId: 'project-id' });
       createTerminalApp({
         commands: app.commands,
-        // @ts-expect-error Фабрика должна поддерживать все команды реестра.
+        // @ts-expect-error The factory must support every command in the registry.
         createContext: () => ({ projectId: 'project-id' })
       });
     }
@@ -708,7 +708,7 @@ describe('createTerminalApp', () => {
     assert.equal(isTerminalCommandOutput(server), false);
 
     function assertOutputContract(): void {
-      // @ts-expect-error Объект управления ресурсом нельзя вывести в терминал.
+      // @ts-expect-error A resource handle is not a supported terminal result.
       createTerminalApp({ commands });
     }
 
@@ -955,17 +955,17 @@ describe('createTerminalApp', () => {
 
       const registeredApp = createTerminalApp({ commands });
 
-      // @ts-expect-error Приложение ожидает тип команды из своего реестра.
+      // @ts-expect-error The app expects a command type from its own registry.
       void registeredApp.reportError(failure, context);
-      // @ts-expect-error Пустой реестр не может запустить команду.
+      // @ts-expect-error An empty registry cannot run a command.
       void app.runPrepared(prepared);
-      // @ts-expect-error Пустой реестр не может вывести результат команды.
+      // @ts-expect-error An empty registry cannot write a command result.
       void app.writePreparedOutput(prepared, undefined);
-      // @ts-expect-error Для перехвата ошибки вывода тоже нужна команда реестра.
+      // @ts-expect-error Capturing output failures also requires a registered command.
       void app.tryWritePreparedOutput(prepared, undefined);
-      // @ts-expect-error Перехват ошибок не расширяет набор допустимых результатов.
+      // @ts-expect-error Capturing failures does not expand the set of supported results.
       void registeredApp.tryWritePreparedOutput(prepared, { unsupported: true });
-      // @ts-expect-error Ошибка записи команды требует данных о команде.
+      // @ts-expect-error A command write failure requires the prepared command.
       void app.reportError(failure, { phase: 'write' });
 
       const preparation: Promise<never> = app.prepare(args);

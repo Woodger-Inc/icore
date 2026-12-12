@@ -24,7 +24,7 @@ describe('createTerminalApp', () => {
       path: ['read'],
       options: {},
       metadata: 'store',
-      // @ts-expect-error Проверяем потерю обязательных метаданных при вызове из JavaScript.
+      // @ts-expect-error A JavaScript hook can discard required metadata.
       async resolveMetadata() { return undefined; },
       handle() { return 'unexpected'; }
     });
@@ -116,9 +116,9 @@ describe('createTerminalApp', () => {
     assert.throws(() => current?.defer(() => {}), /registration is closed/);
 
     function assertContextRequired(): void {
-      // @ts-expect-error Обязательный контекст требует фабрики.
+      // @ts-expect-error A required context needs a factory.
       createTerminalApp({ commands: commands.registry([list]) });
-      // @ts-expect-error Готовый контекст нельзя передавать до проверки аргументов.
+      // @ts-expect-error Callers cannot supply a context before argument validation.
       void app.run(['list'], { label: 'unvalidated' });
     }
 

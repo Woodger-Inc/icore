@@ -1,8 +1,8 @@
 /**
- * Модуль проверяет форму представления и выбирает способ вывода в JSON, CSV или текстовую таблицу.
- * Для объектов он формирует строки и определяет порядок столбцов.
+ * Validates views and renders them as JSON, CSV or text tables. For records, it builds rows and
+ * determines the column order.
  *
- * Решения о составе прикладных полей и доставке текста остаются за пределами модуля.
+ * The application selects the fields and the output layer delivers the text.
  */
 
 import type { PresentationFormat } from './format-options';
@@ -12,8 +12,8 @@ import { renderTextTable } from './renderers/table';
 import type { CsvCell, CsvRow, PresentationRecord, PresentationResult, TextTableRow } from './view';
 
 /**
- * Форматирует представление с учётом выбранного формата. Готовый текст и пустой результат не
- * зависят от формата. Для объектов использует их собственные поля.
+ * Renders a view in the selected format. Text and empty results are independent of the format.
+ * Record output uses the record's own fields.
  */
 export function renderPresentationResult(
   result: PresentationResult,
@@ -54,9 +54,7 @@ export function renderPresentationResult(
     : renderTextTable(recordsToTextRows(result.value));
 }
 
-/**
- * Проверяет вид представления и содержимое вложенных строк до передачи данных на форматирование.
- */
+/** Checks the view type and the contents of nested rows before rendering. */
 export function isPresentationResult(value: unknown): value is PresentationResult {
   if (typeof value !== 'object' || value === null || !('type' in value)) {
     return false;
@@ -91,7 +89,7 @@ export function isPresentationResult(value: unknown): value is PresentationResul
   return false;
 }
 
-/** Выбирает сами данные без служебной оболочки представления для передачи в JSON. */
+/** Extracts the underlying data from the view for JSON serialization. */
 function presentationResultToJsonValue(result: PresentationResult): unknown {
   if (result.type === 'empty') {
     return null;
@@ -120,7 +118,7 @@ function presentationResultToJsonValue(result: PresentationResult): unknown {
   return assertNever(result);
 }
 
-/** Выводит поля одной записи отдельными строками с именем и значением. */
+/** Turns each field of a record into a row containing its name and value. */
 function recordToTextRows(record: PresentationRecord | null): TextTableRow[] {
   if (record === null) {
     return [];
@@ -135,7 +133,7 @@ function recordToTextRows(record: PresentationRecord | null): TextTableRow[] {
   ];
 }
 
-/** Согласует столбцы всех записей и оставляет пустые ячейки на месте отсутствующих полей. */
+/** Aligns columns across records and leaves cells blank for missing fields. */
 function recordsToTextRows(records: readonly PresentationRecord[]): TextTableRow[] {
   if (records.length === 0) {
     return [];
@@ -154,7 +152,7 @@ function recordsToTextRows(records: readonly PresentationRecord[]): TextTableRow
   ];
 }
 
-/** Для одной записи формирует строку заголовков и строку значений в том же порядке. */
+/** Builds a header row and a matching row of values for a single record. */
 function recordToCsvRows(record: PresentationRecord | null): CsvRow[] {
   if (record === null) {
     return [];
@@ -168,7 +166,7 @@ function recordToCsvRows(record: PresentationRecord | null): CsvRow[] {
   ];
 }
 
-/** Приводит все записи к общему набору столбцов без чтения унаследованных свойств. */
+/** Maps all records to a common set of columns without reading inherited properties. */
 function recordsToCsvRows(records: readonly PresentationRecord[]): CsvRow[] {
   if (records.length === 0) {
     return [];
@@ -187,12 +185,12 @@ function recordsToCsvRows(records: readonly PresentationRecord[]): CsvRow[] {
   ];
 }
 
-/** Подготавливает ячейки CSV для выравнивания в текстовой таблице. */
+/** Converts CSV cells to strings for alignment in a text table. */
 function rowsToTextRows(rows: readonly CsvRow[]): TextTableRow[] {
   return rows.map((row) => row.map(formatPresentationCell));
 }
 
-/** Закрепляет за каждым полем столбец в порядке первого появления среди записей. */
+/** Assigns columns in the order in which fields first appear across records. */
 function collectRecordKeys(records: readonly PresentationRecord[]): string[] {
   const keys: string[] = [];
   const seen = new Set<string>();
@@ -209,7 +207,7 @@ function collectRecordKeys(records: readonly PresentationRecord[]): string[] {
   return keys;
 }
 
-/** Оставляет пропуски пустыми, а составные значения представляет в одной ячейке. */
+/** Leaves missing values blank and renders each compound value in a single cell. */
 function formatPresentationCell(value: unknown): string {
   if (value === null || value === undefined) {
     return '';
@@ -223,13 +221,13 @@ function formatPresentationCell(value: unknown): string {
     return String(value);
   }
 
-  // JSON.stringify может вернуть undefined. В этом случае для отображения значения допустимо
-  // стандартное преобразование String, поэтому отключаем правило no-base-to-string.
+  // JSON.stringify can return undefined. In that case, allow the default String conversion as a
+  // display fallback.
   // oxlint-disable-next-line typescript/no-base-to-string
   return JSON.stringify(value) ?? String(value);
 }
 
-/** Сохраняет простые значения CSV до экранирования, остальные приводит к тексту. */
+/** Preserves primitive CSV values for escaping and converts other values to text. */
 function toCsvCell(value: unknown): CsvRow[number] {
   if (
     typeof value === 'string'
@@ -242,27 +240,27 @@ function toCsvCell(value: unknown): CsvRow[number] {
   return formatPresentationCell(value);
 }
 
-/** При расширении набора представлений требует явно обработать новый вариант. */
+/** Enforces exhaustive handling when a new view type is added. */
 function assertNever(value: never): never {
   throw new Error(`Unexpected presentation result: ${String(value)}`);
 }
 
-/** Отличает объект с именованными полями от массива и null. */
+/** Accepts objects with named fields and excludes arrays and null. */
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** Допускает в строке таблицы только заранее подготовленные строки. */
+/** Requires every table cell to be a preformatted string. */
 function isTextTableRow(value: unknown): value is TextTableRow {
   return isArrayOf(value, (cell): cell is string => typeof cell === 'string');
 }
 
-/** Проверяет каждую ячейку перед передачей строки в CSV. */
+/** Validates each cell before rendering the row as CSV. */
 function isCsvRow(value: unknown): value is CsvRow {
   return isArrayOf(value, isCsvCell);
 }
 
-/** Ограничивает значения ячеек CSV строками, числами и логическими значениями. */
+/** Restricts CSV cells to strings, numbers and booleans. */
 function isCsvCell(value: unknown): value is CsvCell {
   return (
     typeof value === 'string'
@@ -271,7 +269,7 @@ function isCsvCell(value: unknown): value is CsvCell {
   );
 }
 
-/** Проверяет все позиции массива, в том числе пропуски в разреженных строках. */
+/** Checks every array position, including holes in sparse rows. */
 function isArrayOf<TValue>(
   value: unknown,
   isValue: (value: unknown) => value is TValue

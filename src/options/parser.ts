@@ -1,8 +1,8 @@
 /**
- * Модуль проверяет значения опций по схеме и применяет значения по умолчанию. Для каждой опции он
- * сохраняет признак явной передачи.
+ * Validates option values against a schema, applies defaults and records which options the caller
+ * supplied explicitly.
  *
- * Разбор отдельных аргументов, выбор команды и прикладные правила находятся за пределами модуля.
+ * Other modules tokenize arguments and select commands. The application defines its own rules.
  */
 
 import { IcoreError, type IcoreErrorDetails } from '../errors/icore-error';
@@ -23,24 +23,24 @@ type WithoutOptionIdentity<TDetails> = TDetails extends unknown
   ? Omit<TDetails, 'argument' | 'option'>
   : never;
 
-/** Значения опций после проверки и сведения об их происхождении. */
+/** Validated option values and information about their source. */
 export type ParseOptionsResult<TSchema extends OptionsSchema> = {
-  /** Проверенные значения, включая заданные по умолчанию. */
+  /** Validated values, including defaults. */
   options: InferOptions<TSchema>;
-  /** Признаки явной передачи опций. */
+  /** Flags indicating which options the caller supplied explicitly. */
   provided: InferProvidedOptions<TSchema>;
 };
 
-/** Результат проверки части опций. Остальные значения сохраняются для последующего разбора. */
+/** Validated options with the remaining raw values available for later parsing. */
 export type ParseOptionsSubsetResult<TSchema extends OptionsSchema> =
   ParseOptionsResult<TSchema> & {
-    /** Значения, отсутствующие в переданной схеме. */
+    /** Raw values for options outside the supplied schema. */
     rest: Record<string, RawOptionValue>;
   };
 
 /**
- * Применяет схему и отклоняет неизвестные опции, недопустимые значения и пропуск обязательной опции
- * без значения по умолчанию.
+ * Applies the schema and rejects unknown options, invalid values and missing required options that
+ * have no default.
  */
 export function parseOptions<const TSchema extends OptionsSchema>(
   schema: TSchema,
@@ -50,8 +50,7 @@ export function parseOptions<const TSchema extends OptionsSchema>(
 }
 
 /**
- * Отличает явно заданные значения от подставленных по умолчанию. Проверяет только собственные ключи
- * схемы и входных данных.
+ * Distinguishes explicit values from defaults. Only own properties of the schema and input count.
  */
 export function parseOptionsDetailed<const TSchema extends OptionsSchema>(
   schema: TSchema,
@@ -102,9 +101,7 @@ export function parseOptionsDetailed<const TSchema extends OptionsSchema>(
   };
 }
 
-/**
- * Проверяет только известные схеме опции. Сохраняет остальные имена и значения без преобразования.
- */
+/** Validates options in the schema and preserves the remaining names and values unchanged. */
 export function parseOptionsSubsetDetailed<const TSchema extends OptionsSchema>(
   schema: TSchema,
   values: Record<string, RawOptionValue>
@@ -127,7 +124,7 @@ export function parseOptionsSubsetDetailed<const TSchema extends OptionsSchema>(
   };
 }
 
-/** Выбирает проверку по типу опции, заданному в схеме. */
+/** Selects the validator for the declared option type. */
 function parseOptionValue(
   name: string,
   definition: OptionDefinition,
@@ -144,7 +141,7 @@ function parseOptionValue(
   return parseNumberOption(name, definition, value);
 }
 
-/** Проверяет значение по умолчанию без разбора строки и относит сбой к ошибкам схемы. */
+/** Checks the default without parsing it as text and reports invalid defaults as schema errors. */
 function parseDefaultOptionValue(name: string, definition: OptionDefinition): unknown {
   const value = definition.default;
 
@@ -175,7 +172,7 @@ function parseDefaultOptionValue(name: string, definition: OptionDefinition): un
   return value;
 }
 
-/** Отклоняет пустые строки и сохраняет пробелы в допустимом значении. */
+/** Rejects blank strings and preserves whitespace in valid values. */
 function parseStringOption(name: string, definition: StringOption, value: RawOptionValue): string {
   if (typeof value !== 'string' || value.trim() === '') {
     throw createExpectedOptionTypeError(name, 'string', value);
@@ -186,7 +183,7 @@ function parseStringOption(name: string, definition: StringOption, value: RawOpt
   return value;
 }
 
-/** Принимает только логические значения и учитывает запрет отрицательной формы флага. */
+/** Accepts only booleans and enforces any restriction on negated flags. */
 function parseBooleanOption(
   name: string,
   definition: BooleanOption,
@@ -211,7 +208,7 @@ function parseBooleanOption(
   throw createExpectedOptionTypeError(name, 'boolean flag', value);
 }
 
-/** Проверяет десятичную запись до преобразования, чтобы исключить другие форматы Number(). */
+/** Checks decimal syntax before conversion to exclude other formats accepted by Number(). */
 function parseNumberOption(name: string, definition: NumberOption, value: RawOptionValue): number {
   if (typeof value !== 'string' || value.trim() === '') {
     throw createExpectedOptionTypeError(name, 'number', value);
@@ -233,8 +230,8 @@ function parseNumberOption(name: string, definition: NumberOption, value: RawOpt
 }
 
 /**
- * Последовательно проверяет целочисленность, включительные границы и список значений. Источник
- * значения определяет категорию ошибки.
+ * Checks the integer requirement, inclusive bounds and allowed values in order. The source of the
+ * value determines the error category.
  */
 function validateNumberConstraints(
   name: string,
@@ -243,7 +240,7 @@ function validateNumberConstraints(
   source: OptionValueSource,
   raw?: string
 ): void {
-  // Number() может округлить дробь до безопасного целого, поэтому сверяем исходную запись.
+  // Number() can round a fraction to a safe integer, so check the original text too.
   if (
     definition.integer === true
     && (!Number.isSafeInteger(parsed) || (raw !== undefined && /\.\d*[1-9]/.test(raw)))
@@ -326,7 +323,7 @@ function validateNumberConstraints(
   assertChoice(name, definition.choices, parsed, source);
 }
 
-/** Проверяет принадлежность списку без приведения типов. */
+/** Checks membership in the list of choices without coercing the value. */
 function assertChoice<TValue extends string | number>(
   name: string,
   choices: readonly TValue[] | undefined,
@@ -354,7 +351,7 @@ function assertChoice<TValue extends string | number>(
   throw createInvalidOptionChoiceError(name, choices, value, message);
 }
 
-/** Сохраняет имя опции, отсутствующей в схеме команды. */
+/** Preserves the name of the option missing from the command schema. */
 function createUnexpectedArgumentError(name: string): IcoreError<'UNEXPECTED_ARGUMENT'> {
   return new IcoreError(
     'UNEXPECTED_ARGUMENT',
@@ -367,7 +364,7 @@ function createUnexpectedArgumentError(name: string): IcoreError<'UNEXPECTED_ARG
   );
 }
 
-/** Указывает, какая обязательная опция пропущена. */
+/** Identifies the missing required option. */
 function createExpectedRequiredArgumentError(
   name: string
 ): IcoreError<'EXPECTED_REQUIRED_ARGUMENT'> {
@@ -382,7 +379,7 @@ function createExpectedRequiredArgumentError(
   );
 }
 
-/** Сохраняет введённое значение и ожидаемый тип опции. */
+/** Records the supplied value and the expected option type. */
 function createExpectedOptionTypeError(
   name: string,
   expected: 'string' | 'boolean flag' | 'number',
@@ -398,7 +395,7 @@ function createExpectedOptionTypeError(
   );
 }
 
-/** Отделяет ошибочный тип значения по умолчанию от ошибки ввода. */
+/** Reports a default of the wrong type as a schema error. */
 function createExpectedDefaultError(
   name: string,
   expected: 'string' | 'boolean' | 'number',
@@ -414,7 +411,7 @@ function createExpectedDefaultError(
   );
 }
 
-/** Добавляет к нарушенному ограничению полное имя аргумента и ключ схемы. */
+/** Adds the full argument name and schema key to the details of the failed constraint. */
 function createInvalidOptionTypeError(
   name: string,
   message: string,
@@ -431,7 +428,7 @@ function createInvalidOptionTypeError(
   );
 }
 
-/** Возвращает допустимые варианты вместе с отклонённым значением. */
+/** Reports the allowed choices alongside the rejected value. */
 function createInvalidOptionChoiceError<TValue extends string | number>(
   name: string,
   choices: readonly TValue[],
@@ -450,7 +447,7 @@ function createInvalidOptionChoiceError<TValue extends string | number>(
   );
 }
 
-/** Связывает неверное значение по умолчанию с опцией, объявленной в схеме. */
+/** Associates an invalid default with its option in the schema. */
 function createInvalidOptionDefaultError(
   name: string,
   message: string,

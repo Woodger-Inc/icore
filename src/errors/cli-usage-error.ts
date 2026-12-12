@@ -1,8 +1,8 @@
 /**
- * Модуль помечает ошибки прикладной проверки аргументов и распознаёт ошибки ввода из совместимых
- * копий пакета.
+ * Marks errors from application argument checks and recognizes usage errors across compatible
+ * copies of the package.
  *
- * Правила проверки, текст справки, вывод сообщений и выбор кода завершения остаются в приложении.
+ * The application controls validation rules, help text, diagnostics and exit codes.
  */
 
 import { isIcoreError, type AnyIcoreError } from './icore-error';
@@ -14,9 +14,9 @@ type IcoreUsageError = Extract<
 
 const cliUsageErrorBrand = Symbol.for('icore.error.CliUsageError.v1');
 
-/** Сообщает о нарушении прикладного правила при проверке аргументов команды. */
+/** Reports a command argument that violates an application rule. */
 export class CliUsageError extends Error {
-  /** Ставит общую метку для проверки из другой копии пакета. */
+  /** Adds a shared brand so other copies of the package can recognize the error. */
   constructor(message: string) {
     super(message);
 
@@ -27,15 +27,13 @@ export class CliUsageError extends Error {
     Object.setPrototypeOf(this, new.target.prototype);
   }
 
-  /** Распознаёт ошибки ввода как приложения, так и механизма команд. */
+  /** Recognizes usage errors from the application and the command layer. */
   static isUsageError(error: unknown): error is CliUsageError | IcoreUsageError {
     return CliUsageError.isCliUsageError(error)
       || (isIcoreError(error) && error.category === 'usage');
   }
 
-  /**
-   * Проверяет класс или собственную метку и безопасно отклоняет объекты с недоступными свойствами.
-   */
+  /** Checks the class or the instance's own brand. Returns false if property access throws. */
   private static isCliUsageError(error: unknown): error is CliUsageError {
     try {
       if (!(error instanceof Error)) {
@@ -60,13 +58,13 @@ export class CliUsageError extends Error {
     }
   }
 
-  /** Унаследованная метка не подтверждает происхождение ошибки. */
+  /** An inherited brand cannot establish error identity. */
   private static ownsProperty(value: object, key: PropertyKey): boolean {
     return Object.hasOwn(value, key);
   }
 }
 
-/** Распознаёт ошибки ввода из совместимых копий пакета в одной среде JavaScript. */
+/** Recognizes usage errors from compatible copies of the package in the same JavaScript realm. */
 export function isUsageError(error: unknown): error is CliUsageError | IcoreUsageError {
   return CliUsageError.isUsageError(error);
 }

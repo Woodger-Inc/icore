@@ -1,15 +1,12 @@
 /**
- * Модуль сериализует подготовленное значение в JSON с отступами и завершающим переводом строки.
+ * Serializes a prepared value as indented JSON with a trailing newline.
  *
- * Преобразование прикладных типов перед сериализацией остаётся за вызывающим кодом.
+ * The caller converts application-specific types before serialization.
  */
 
 const jsonIndentationSpaces = 2;
 
-/**
- * Выбрасывает исключение, если значение верхнего уровня нельзя представить в JSON. Ошибки
- * сериализации передаются вызывающему коду.
- */
+/** Throws for an unsupported top-level value and propagates JSON serialization errors. */
 export function renderJson(value: unknown): string {
   const json = JSON.stringify(value, null, jsonIndentationSpaces);
 

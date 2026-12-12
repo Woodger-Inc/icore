@@ -1,59 +1,57 @@
 /**
- * Модуль задаёт нейтральные представления результата команды и создаёт их без привязки к формату
- * вывода.
+ * Defines and creates views of command results independently of the output format.
  *
- * Преобразование прикладных данных выполняет приложение. Форматирование и запись текста выполняются
- * после создания представления.
+ * The application maps domain data to a view. Rendering and writing the text happen later.
  */
 
-/** Числа и логические значения преобразуются в текст при формировании CSV. */
+/** CSV rendering converts numbers and booleans to text. */
 export type CsvCell = string | number | boolean;
 
-/** Упорядоченные ячейки одной строки CSV, в том числе строки заголовков. */
+/** The ordered cells of a CSV row, including a header row. */
 export type CsvRow = readonly CsvCell[];
 
-/** Готовые текстовые ячейки одной строки таблицы. */
+/** Preformatted cells of a single text table row. */
 export type TextTableRow = readonly string[];
 
-/** Именованные поля для вывода в таблицу, CSV или JSON. */
+/** Named fields for table, CSV or JSON output. */
 export type PresentationRecord = Readonly<Record<string, unknown>>;
 
-/** Пустой результат не создаёт текста ни в одном формате. */
+/** An empty result produces no text in any format. */
 export type EmptyPresentationView = {
   type: 'empty';
 };
 
-/** Готовый текст выводится без изменений при любом формате. */
+/** Preformatted text passes through unchanged in every format. */
 export type TextPresentationView = {
   type: 'text';
   value: string;
 };
 
-/** Одна запись или null для вывода в выбранном формате. */
+/** A single record or null for rendering in the selected format. */
 export type RecordPresentationView = {
   type: 'record';
   value: PresentationRecord | null;
 };
 
-/** Список записей, поля которых определяют столбцы таблицы или CSV. */
+/** Records whose fields determine the table or CSV columns. */
 export type RecordsPresentationView = {
   type: 'records';
   value: readonly PresentationRecord[];
 };
 
-/** Строки таблицы с заранее заданным порядком текстовых ячеек. */
+/** Table rows with text cells in a predefined order. */
 export type TablePresentationView = {
   type: 'table';
   rows: readonly TextTableRow[];
 };
 
-/** Строки CSV с заданным порядком ячеек и сохранением простых типов. */
+/** CSV rows that preserve cell order and primitive types. */
 export type CsvPresentationView = {
   type: 'csv';
   rows: readonly CsvRow[];
 };
 
-/** Варианты представления различаются по полю type. */
+/** The type field distinguishes the supported views. */
 export type PresentationView =
   | EmptyPresentationView
   | TextPresentationView
@@ -62,63 +60,63 @@ export type PresentationView =
   | TablePresentationView
   | CsvPresentationView;
 
-/** Результат команды в одном из поддерживаемых представлений. */
+/** A command result expressed as one of the supported views. */
 export type PresentationResult = PresentationView;
 
-/** Фабрика создаёт представление до выбора формата. */
+/** Creates views before the output format is selected. */
 export type PresentationViewFactory = {
-  /** Обозначает отсутствие вывода. */
+  /** Indicates that the command produces no output. */
   empty(): EmptyPresentationView;
-  /** Сохраняет готовый текст, включая переводы строк. */
+  /** Preserves preformatted text, including line breaks. */
   text(value: string): TextPresentationView;
-  /** Принимает одну запись или null. */
+  /** Accepts a single record or null. */
   record(value: PresentationRecord | null): RecordPresentationView;
-  /** Принимает записи с возможными различиями в наборе полей. */
+  /** Accepts records that may have different sets of fields. */
   records(value: readonly PresentationRecord[]): RecordsPresentationView;
-  /** Сохраняет подготовленные строки таблицы. */
+  /** Preserves the prepared table rows. */
   table(rows: readonly TextTableRow[]): TablePresentationView;
-  /** Сохраняет строки CSV вместе с переданными заголовками. */
+  /** Preserves the CSV rows, including any supplied header. */
   csv(rows: readonly CsvRow[]): CsvPresentationView;
 };
 
-/** Создаёт фабрику, которая сохраняет переданные данные до этапа форматирования. */
+/** Creates a factory that retains the supplied data until rendering. */
 export function createPresentationViewFactory(): PresentationViewFactory {
   return {
-    /** Подавляет вывод независимо от выбранного формата. */
+    /** Suppresses output in every format. */
     empty() {
       return {
         type: 'empty'
       };
     },
-    /** Оставляет оформление и завершающий перевод строки на стороне вызывающего кода. */
+    /** Leaves formatting and any trailing newline to the caller. */
     text(value) {
       return {
         type: 'text',
         value
       };
     },
-    /** Сохраняет null как отсутствие записи, отличая его от объекта без полей. */
+    /** Preserves the distinction between a missing record (null) and a record with no fields. */
     record(value) {
       return {
         type: 'record',
         value
       };
     },
-    /** Откладывает определение общих столбцов до выбора формата. */
+    /** Defers the choice of shared columns until the output format is known. */
     records(value) {
       return {
         type: 'records',
         value
       };
     },
-    /** Оставляет порядок столбцов таким, каким его задал вызывающий код. */
+    /** Keeps the column order specified by the caller. */
     table(rows) {
       return {
         type: 'table',
         rows
       };
     },
-    /** Сохраняет исходные типы ячеек до преобразования в выбранный формат. */
+    /** Preserves the original cell types until rendering in the selected format. */
     csv(rows) {
       return {
         type: 'csv',
