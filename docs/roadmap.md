@@ -6,7 +6,7 @@ This document records directional decisions that are useful for contributors but
 
 - Terminal error rendering and exit-code selection use the reusable policy contract defined in [`src/terminal/app.ts`](https://github.com/woodger/icore/blob/main/src/terminal/app.ts).
 - Built-in terminal execution and application code that creates and closes its own resources use that policy through `TerminalApp.reportError(...)`.
-- The error phase says whether a failure happened while preparing, running, formatting, writing, or in application code outside the terminal app. It does not assign application-specific meaning to failures.
+- Command phases distinguish preparation, acquisition, execution, rendering, writing and cleanup. The original phase survives cleanup failures. Shortcut errors carry the shortcut name. Application code outside the terminal app can report external failures.
 - Help text remains application policy; `icore` only provides the extension point used to render it.
 - `IcoreError` categories distinguish command-line usage failures from invalid command and option definitions.
 - Application-owned semantic validation uses `CliUsageError`; `isUsageError(...)` recognizes it together with usage-category `IcoreError` instances without moving validation rules or exit-code policy into `icore`.
@@ -17,7 +17,8 @@ This document records directional decisions that are useful for contributors but
 
 ## Interactive terminal output and progress
 
-- `createOutput()` is the supported way to write regular output. The application owns interactive lines, progress rendering, behavior outside a terminal, process signals, and resource creation and cleanup.
+- Terminal handlers return output to the app. For independent writes, await `createOutput()` operations. The application owns interactive lines, progress rendering, behavior outside a terminal and process signals.
+- Applications supply resource factories and cleanup callbacks. The terminal acquires context after preparation, keeps it alive through output and closes resources in reverse registration order.
 - A separate `icore-terminal` package is not planned until at least two applications need the same stable interactive API.
 
 ## Alternate Command Names
@@ -25,8 +26,8 @@ This document records directional decisions that are useful for contributors but
 - Command definitions own one main `path` and may declare alternative `aliases`.
 - `name` and `path` identify the main command; `matchedPath` records the main or alternate path used for one lookup.
 - Main and alternate paths share collision validation and longest-path resolution.
-- Non-strict raw resolution parses each main definition at most once, even when that definition owns multiple accepted paths.
-- Strict mode matches main and alternate paths before parsing, but still requires the command name first. Parsing global options does not make option-first arguments valid in strict mode unless the application also reorders or rejects them.
+- The complete path comes first. Only its schema and configured shortcuts participate in tokenization. The selected route owns all subsequent validation failures.
+- Commands are declared once. The registry owns prepared invocations and validates their identity before execution. A typed payload requires a producer. Invocation metadata can depend on that payload.
 
 ## Output Formats
 

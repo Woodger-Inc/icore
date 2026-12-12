@@ -141,12 +141,12 @@ describe('createTerminalApp', () => {
       output: memory.output
     });
 
-    assert.equal(await app.run(['version'], undefined), successfulExitCode);
+    assert.equal(await app.run(['version']), successfulExitCode);
     assert.equal(await app.run([
       'greet',
       '--name',
       ' Alice '
-    ], undefined), successfulExitCode);
+    ]), successfulExitCode);
 
     assert.equal(memory.read().stdout, 'ok\nfield  value\nname   Alice\n');
     assert.equal(memory.read().stderr, '');
@@ -182,7 +182,7 @@ describe('createTerminalApp', () => {
       'users',
       'get-accounts',
       '--format=json'
-    ], undefined);
+    ]);
 
     assert.equal(exitCode, successfulExitCode);
     assert.equal(JSON.parse(memory.read().stdout)[0].id, 'account-1');
@@ -214,6 +214,7 @@ describe('createTerminalApp', () => {
     const app = createTerminalApp({
       commands,
       presentation,
+      createContext: () => ({ currentUser: 'Alice' }),
       output: memory.output
     });
     const prepared = await app.prepare([
@@ -221,17 +222,13 @@ describe('createTerminalApp', () => {
       'current',
       '--format',
       'json'
-    ], {
-      strict: true
-    });
+    ]);
 
     assert.equal(prepared.name, 'account current');
     assert.deepEqual(prepared.path, ['account', 'current']);
     assert.deepEqual(prepared.matchedPath, ['users', 'current']);
 
-    const exitCode = await app.runPrepared(prepared, {
-      currentUser: 'Alice'
-    });
+    const exitCode = await app.runPrepared(prepared);
 
     assert.equal(exitCode, successfulExitCode);
     assert.deepEqual(JSON.parse(memory.read().stdout), {
@@ -240,7 +237,7 @@ describe('createTerminalApp', () => {
     assert.equal(memory.read().stderr, '');
   });
 
-  test('runs narrowed prepared commands with their own command context', async () => {
+  test('provides a shared context valid for every registered handler', async () => {
     const memory = createMemoryOutput();
     const account = defineCommand({
       path: ['accounts'],
@@ -258,6 +255,7 @@ describe('createTerminalApp', () => {
     });
     const app = createTerminalApp({
       commands: createCommands([account, project] as const),
+      createContext: () => ({ accountId: 'account-id', projectId: 'project-id' }),
       output: memory.output
     });
     const prepared = await app.prepare(['accounts']);
@@ -267,15 +265,20 @@ describe('createTerminalApp', () => {
     }
 
     assert.equal(
-      await app.runPrepared(prepared, { accountId: 'account-id' }),
+      await app.runPrepared(prepared),
       successfulExitCode
     );
     assert.equal(memory.read().stdout, 'account-id\n');
     assert.equal(memory.read().stderr, '');
 
     function assertContextContract(selected: PreparedCommand<typeof account>): void {
-      // @ts-expect-error A narrowed account command cannot receive project context.
+      // @ts-expect-error A prepared command cannot override the context factory.
       void app.runPrepared(selected, { projectId: 'project-id' });
+      createTerminalApp({
+        commands: app.commands,
+        // @ts-expect-error The factory must handle every route in the registry.
+        createContext: () => ({ projectId: 'project-id' })
+      });
     }
 
     void assertContextContract;
@@ -299,7 +302,7 @@ describe('createTerminalApp', () => {
     });
     const prepared = await app.prepare(['fail']);
 
-    const exitCode = await app.runPrepared(prepared, undefined);
+    const exitCode = await app.runPrepared(prepared);
 
     assert.equal(exitCode, defaultErrorExitCode);
     assert.equal(memory.read().stdout, '');
@@ -644,62 +647,28 @@ describe('createTerminalApp', () => {
     });
   });
 
-  test('allows custom lifecycle results before writing terminal output', async () => {
-    type ShutdownHandle = {
-      close(): void;
-    };
-
-    function isShutdownHandle(value: unknown): value is ShutdownHandle {
-      return (
-        typeof value === 'object'
-        && value !== null
-        && 'close' in value
-      );
-    }
-
-    const memory = createMemoryOutput();
-    const command = createCommand();
-    const commands = command.registry([
-      command.define({
+  test('keeps custom lifecycle handles outside terminal output', async () => {
+    const commands = createCommands([
+      defineCommand({
         path: ['serve'],
         options: {},
-        handle(): ShutdownHandle {
-          return {
-            close() {
-              // The test only needs a recognizable lifecycle handle.
-            }
-          };
-        }
-      }),
-      command.define({
-        path: ['status'],
-        options: {},
         handle() {
-          return 'ready\n';
+          return { close() {} };
         }
       })
-    ] as const);
-    const app = createTerminalApp({
-      commands,
-      output: memory.output
-    });
-    const preparedServer = await app.prepare(['serve']);
-    const serverResult = await app.commands.run(preparedServer, undefined);
+    ]);
+    const prepared = await commands.prepare(['serve']);
+    const server = await commands.run(prepared, undefined);
 
-    assert.equal(isShutdownHandle(serverResult), true);
-    assert.equal(memory.read().stdout, '');
+    assert.equal(typeof server.close, 'function');
+    assert.equal(isTerminalCommandOutput(server), false);
 
-    const preparedStatus = await app.prepare(['status']);
-    const statusResult = await app.commands.run(preparedStatus, undefined);
-
-    if (isShutdownHandle(statusResult)) {
-      assert.fail('status command returned a shutdown handle');
+    function assertOutputContract(): void {
+      // @ts-expect-error A lifecycle handle cannot cross the terminal output boundary.
+      createTerminalApp({ commands });
     }
 
-    await app.writePreparedOutput(preparedStatus, statusResult);
-
-    assert.equal(memory.read().stdout, 'ready\n');
-    assert.equal(memory.read().stderr, '');
+    void assertOutputContract;
   });
 
   test('writes string and async iterable command output to stdout', async () => {
@@ -728,8 +697,8 @@ describe('createTerminalApp', () => {
       output: memory.output
     });
 
-    assert.equal(await app.run(['status'], undefined), successfulExitCode);
-    assert.equal(await app.run(['stream'], undefined), successfulExitCode);
+    assert.equal(await app.run(['status']), successfulExitCode);
+    assert.equal(await app.run(['stream']), successfulExitCode);
     assert.equal(memory.read().stdout, 'ok\none\ntwo\n');
     assert.equal(memory.read().stderr, '');
   });
@@ -744,7 +713,7 @@ describe('createTerminalApp', () => {
         handle() {
           return {
             [Symbol.asyncIterator]: true
-          };
+          } as unknown as AsyncIterable<string>;
         }
       })
     ] as const);
@@ -761,7 +730,7 @@ describe('createTerminalApp', () => {
       }
     });
 
-    const exitCode = await app.run(['invalid'], undefined);
+    const exitCode = await app.run(['invalid']);
 
     assert.equal(exitCode, defaultErrorExitCode);
     assert.equal(phase, 'render');
@@ -785,7 +754,7 @@ describe('createTerminalApp', () => {
             return (async function* streamOutput() {
               try {
                 yield 'before\n';
-                yield invalidChunk;
+                yield invalidChunk as string;
                 yield 'after\n';
               }
               finally {
@@ -808,7 +777,7 @@ describe('createTerminalApp', () => {
         }
       });
 
-      assert.equal(await app.run(['stream'], undefined), defaultErrorExitCode);
+      assert.equal(await app.run(['stream']), defaultErrorExitCode);
       assert.equal(phase, 'write');
       assert.equal(memory.read().stdout, 'before\n');
       assert.equal(memory.read().stderr, 'Expected terminal output chunk to be a string\n');
@@ -853,7 +822,7 @@ describe('createTerminalApp', () => {
       output: memory.output
     });
 
-    const exitCode = await app.run(['fail'], undefined);
+    const exitCode = await app.run(['fail']);
 
     assert.equal(exitCode, defaultErrorExitCode);
     assert.equal(memory.read().stdout, '');
@@ -945,7 +914,7 @@ describe('createTerminalApp', () => {
       // @ts-expect-error A registered app requires its own prepared command type.
       void registeredApp.reportError(failure, context);
       // @ts-expect-error An empty registry cannot execute a prepared command.
-      void app.runPrepared(prepared, undefined);
+      void app.runPrepared(prepared);
       // @ts-expect-error An empty registry cannot write prepared command output.
       void app.writePreparedOutput(prepared, undefined);
       // @ts-expect-error Capturing output failures still requires a registered command.
@@ -1045,7 +1014,7 @@ describe('createTerminalApp', () => {
       }
     });
 
-    const exitCode = await app.run(['greet'], undefined);
+    const exitCode = await app.run(['greet']);
 
     assert.equal(exitCode, customPreparationErrorExitCode);
     assert.equal(handled, false);
@@ -1095,7 +1064,7 @@ describe('createTerminalApp', () => {
       }
     });
 
-    const exitCode = await app.run(['fail'], undefined);
+    const exitCode = await app.run(['fail']);
 
     assert.equal(exitCode, customErrorExitCode);
     assert.deepEqual(phases, ['execute', 'execute']);
@@ -1143,7 +1112,7 @@ describe('createTerminalApp', () => {
       }
     });
 
-    const exitCode = await app.run(['users'], undefined);
+    const exitCode = await app.run(['users']);
 
     assert.equal(exitCode, customErrorExitCode);
     assert.deepEqual(phases, ['render', 'render']);
@@ -1197,7 +1166,7 @@ describe('createTerminalApp', () => {
       }
     });
 
-    const exitCode = await app.run(['status'], undefined);
+    const exitCode = await app.run(['status']);
 
     assert.equal(exitCode, customWriteErrorExitCode);
     assert.deepEqual(phases, ['write', 'write']);
@@ -1239,7 +1208,7 @@ describe('createTerminalApp', () => {
       }
     });
 
-    const exitCode = await app.run(['stream'], undefined);
+    const exitCode = await app.run(['stream']);
 
     assert.equal(exitCode, customWriteErrorExitCode);
     assert.deepEqual(phases, ['write', 'write']);
@@ -1281,7 +1250,7 @@ describe('createTerminalApp', () => {
           assert.equal(error.message, 'external write failed');
           assert.equal(context.phase, 'write');
 
-          if (context.phase === 'write') {
+          if (context.phase === 'write' && 'prepared' in context) {
             assert.equal(context.prepared.name, 'status');
             assert.equal(context.args, undefined);
           }

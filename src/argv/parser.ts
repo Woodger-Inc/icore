@@ -41,21 +41,9 @@ export function parseArgv(
   args: readonly string[],
   schema?: OptionsSchema
 ): ParsedArgv {
-  return parseArgvForCommandResolution(args, schema).argv;
-}
-
-/** Tracks how much of a command path was parsed before an unknown option took a value. */
-export function parseArgvForCommandResolution(
-  args: readonly string[],
-  schema?: OptionsSchema
-): {
-  argv: ParsedArgv;
-  positionalsBeforeUnknownOptionValue: number;
-} {
   const positionals: string[] = [];
   const options = Object.create(null) as Record<string, RawOptionValue>;
   const aliases = buildShortAliasMap(schema);
-  let positionalsBeforeUnknownOptionValue: number | undefined;
   let parseOptions = true;
 
   for (let index = 0; index < args.length; index += 1) {
@@ -162,7 +150,6 @@ export function parseArgvForCommandResolution(
     }
 
     if (nextArg !== undefined && !nextArg.startsWith('-')) {
-      positionalsBeforeUnknownOptionValue ??= positionals.length;
       options[name] = nextArg;
       index += 1;
       continue;
@@ -171,10 +158,23 @@ export function parseArgvForCommandResolution(
     options[name] = true;
   }
 
-  return {
-    argv: { positionals, options: { ...options } },
-    positionalsBeforeUnknownOptionValue: positionalsBeforeUnknownOptionValue ?? positionals.length
-  };
+  return { positionals, options: { ...options } };
+}
+
+/** Check all aliases when a registry or a shared shortcut schema is assembled. */
+export function validateAliases(schema: OptionsSchema): void {
+  buildShortAliasMap(schema);
+}
+
+/** Recognize a root shortcut without guessing values for unknown options. */
+export function isShortcutToken(token: string, schema: OptionsSchema): boolean {
+  if (token.startsWith(longOptionPrefix)) {
+    const [name] = token.slice(longOptionPrefix.length).split(optionValueSeparator, 1);
+
+    return name !== undefined && Object.hasOwn(schema, name);
+  }
+
+  return isShortOptionToken(token) && buildShortAliasMap(schema).has(token.slice(1));
 }
 
 function getOwnOptionDefinition(

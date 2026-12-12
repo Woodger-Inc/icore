@@ -63,7 +63,7 @@ export type NumberOption<TChoices extends readonly number[] = readonly number[]>
   OptionBase<'number', TChoices[number] | number> & {
     /** Allowed numeric values. */
     choices?: TChoices;
-    /** Requires a whole number. */
+    /** Requires a safe integer with no nonzero decimal fraction in the input. */
     integer?: boolean;
     /** Inclusive lower bound. */
     min?: number;

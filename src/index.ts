@@ -12,6 +12,7 @@
  */
 
 export { parseArgv, type ParsedArgv } from './argv/parser';
+export type { BoundCommandDefinition } from './command/definition';
 export {
   createCommand,
   createCommands,
@@ -30,16 +31,18 @@ export {
   type CommandAcceptedPath,
   type CommandContext,
   type CommandDefinition,
+  type DefinedCommand,
+  type SharedCommandContext,
   type CommandInput,
   type CommandName,
   type CommandPath,
   type CommandPayload,
   type CommandRegistry,
-  type CommandResolutionOptions,
   type CommandResult,
   type CommandTypeBindings,
   type Commands,
   type PreparedCommand,
+  type PreparedRoute,
   type PreparedCommandInput,
   type ResolvedCommand
 } from './command/mechanics';
@@ -109,6 +112,8 @@ export {
   type BackpressureTextSink,
   type TextWriter
 } from './output/text-writer';
+export type { ResourceScope } from './terminal/lifecycle';
+export type { TerminalShortcuts } from './terminal/shortcuts';
 export {
   createTerminalApp,
   isTerminalCommandOutput,

@@ -22,7 +22,14 @@ class ForeignBrandedIcoreError extends Error {
 }
 
 describe('IcoreError', () => {
-  function assertStaticDetailsContract(): void {
+  function assertStaticDetailsContract(code: 'DUPLICATE_COMMAND' | 'UNKNOWN_COMMAND'): void {
+    // @ts-expect-error An un-narrowed code cannot be paired with one variant's details.
+    new IcoreError(code, 'Bad command', { command: 'jobs' });
+
+    const exact = new IcoreError('DUPLICATE_COMMAND', 'duplicate', { command: 'jobs' });
+    const literal: 'DUPLICATE_COMMAND' = exact.code;
+    void literal;
+
     // @ts-expect-error Strong details contracts require the third argument.
     new IcoreError('DUPLICATE_COMMAND', 'duplicate command');
 
@@ -50,6 +57,12 @@ describe('IcoreError', () => {
   }
 
   void assertStaticDetailsContract;
+
+  test('validates constructor arguments from untyped callers', () => {
+    assert.throws(() => Reflect.construct(IcoreError, [
+      'UNKNOWN_COMMAND', 'Bad command', { command: 'jobs' }
+    ]), TypeError);
+  });
 
   describe('.is', () => {
     test('narrows compatible errors to an exact code', () => {
@@ -257,5 +270,36 @@ describe('isIcoreError', () => {
     assert.equal(isIcoreError(malformedDetails), false);
     assert.equal(isIcoreError(wrongCategory), false);
     assert.equal(isIcoreError(unknownCode), false);
+  });
+
+  test('checks every code and nested discriminators before narrowing', () => {
+    const identity = { option: 'limit', argument: '--limit' };
+    const unknown = { command: 'jobs', reason: 'unresolved', positionals: ['jobs'] };
+
+    for (const [code, details] of [
+      ['UNKNOWN_COMMAND', { command: 'jobs' }],
+      ['UNKNOWN_COMMAND', { ...unknown, positionals: [42] }],
+      ['UNKNOWN_COMMAND', { ...unknown, positionals: Array(1) }],
+      ['UNKNOWN_COMMAND', { ...unknown, reason: 'path-mismatch' }],
+      ['UNEXPECTED_ARGUMENT', { reason: 'unknown-option', argument: '--x' }],
+      ['DUPLICATE_ARGUMENT', { argument: '--x' }],
+      ['EXPECTED_REQUIRED_ARGUMENT', { ...identity, reason: 'positional' }],
+      ['INVALID_OPTION_TYPE', { ...identity, expected: 'maximum', value: 0 }],
+      ['INVALID_OPTION_TYPE', { ...identity, expected: 'boolean', value: 0 }],
+      ['INVALID_OPTION_CHOICE', { ...identity, choices: [false], value: 0 }],
+      ['UNEXPECTED_POSITIONAL', { ...unknown, positional: 'a', matchedPath: [null] }]
+    ] as const) {
+      assert.equal(IcoreError.is(new ForeignBrandedIcoreError(code, 'usage', details)), false);
+    }
+
+    for (const [code, details] of [
+      ['INVALID_OPTION_ALIAS', identity],
+      ['DUPLICATE_ALIAS', { argument: '-v', alias: 1 }],
+      ['INVALID_OPTION_DEFAULT', { ...identity, expected: 'choice', value: 1 }],
+      ['INVALID_OPTION_DEFAULT', { ...identity, expected: 'integer', value: '1' }],
+      ['DUPLICATE_COMMAND', { command: null }]
+    ] as const) {
+      assert.equal(IcoreError.is(new ForeignBrandedIcoreError(code, 'definition', details)), false);
+    }
   });
 });

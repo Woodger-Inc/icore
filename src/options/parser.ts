@@ -243,7 +243,7 @@ function parseNumberOption(
     throw createExpectedOptionTypeError(name, 'number', value);
   }
 
-  validateNumberConstraints(name, definition, parsed);
+  validateNumberConstraints(name, definition, parsed, 'value', value);
 
   return parsed;
 }
@@ -252,13 +252,20 @@ function validateNumberConstraints(
   name: string,
   definition: NumberOption,
   parsed: number,
-  source: OptionValueSource = 'value'
+  source: OptionValueSource,
+  raw?: string
 ): void {
-  if (definition.integer === true && !Number.isInteger(parsed)) {
+  // Number() can round a nonzero decimal fraction into an otherwise safe integer.
+  if (
+    definition.integer === true
+    && (!Number.isSafeInteger(parsed) || (raw !== undefined && /\.\d*[1-9]/.test(raw)))
+  ) {
+    const message = `Expected '--${name}' as a safe integer`;
+
     if (source === 'default') {
       throw createInvalidOptionDefaultError(
         name,
-        `Expected '--${name}' as integer`,
+        message,
         {
           expected: 'integer',
           value: parsed
@@ -268,10 +275,10 @@ function validateNumberConstraints(
 
     throw createInvalidOptionTypeError(
       name,
-      `Expected '--${name}' as integer`,
+      message,
       {
         expected: 'integer',
-        value: parsed
+        value: raw ?? parsed
       }
     );
   }

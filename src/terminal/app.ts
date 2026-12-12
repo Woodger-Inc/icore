@@ -11,13 +11,20 @@
  * domain behavior, or application-specific report mapping.
  */
 
-import type {
-  CommandPath,
-  CommandContext,
-  CommandResolutionOptions,
-  Commands,
-  PreparedCommand
+import {
+  assertPreparedCommand,
+  parseInvocation,
+  prepareInvocation,
+  type DefinedCommand,
+  type SharedCommandContext,
+  type Commands,
+  type PreparedCommand
 } from '../command/mechanics';
+import { CliUsageError } from '../errors/cli-usage-error';
+import { runWithResources, type ResourceScope } from './lifecycle';
+import {
+  selectShortcut, shortcutOptions, type Shortcut, type TerminalShortcuts
+} from './shortcuts';
 import type { OptionsSchema } from '../options/schema';
 import {
   createPresentation,
@@ -58,7 +65,9 @@ export type TerminalOutputAttempt =
 /** Terminal operation in which an error was observed. */
 export type TerminalErrorPhase =
   | 'prepare'
+  | 'acquire'
   | 'execute'
+  | 'cleanup'
   | 'render'
   | 'write'
   | 'external';
@@ -66,9 +75,8 @@ export type TerminalErrorPhase =
 /**
  * Context supplied to terminal error policy callbacks.
  *
- * Prepared command data is guaranteed for command execution and terminal
- * output phases. Errors outside terminal app operations may provide either
- * arguments, prepared command data, or neither.
+ * All command phases after preparation carry the prepared command. Shortcut
+ * output is identified separately because no command resources are acquired.
  */
 export type TerminalErrorContext<TPrepared> =
   | {
@@ -76,7 +84,12 @@ export type TerminalErrorContext<TPrepared> =
     args: readonly string[];
   }
   | {
-    phase: 'execute' | 'render' | 'write';
+    phase: 'render' | 'write';
+    shortcut: 'help' | 'version';
+    args: readonly string[];
+  }
+  | {
+    phase: 'acquire' | 'execute' | 'render' | 'write' | 'cleanup';
     prepared: TPrepared;
     args?: readonly string[];
   }
@@ -98,38 +111,19 @@ export type TerminalErrorPolicy<TPrepared> = {
   ): number;
 };
 
-// Method syntax keeps callbacks bivariant: terminal composition erases command
-// shapes but must still accept handlers with their concrete inferred inputs.
-type BivariantCallback<TInput, TOutput> = {
-  bivarianceHack(input: TInput): TOutput;
-}['bivarianceHack'];
+type TerminalCommandDefinition = DefinedCommand<
+  OptionsSchema, unknown, TerminalCommandOutput | void | Promise<TerminalCommandOutput | void>
+>;
 
-type TerminalCommandDefinition = {
-  path: CommandPath;
-  aliases?: readonly CommandPath[];
-  options: OptionsSchema;
-  metadata?: unknown;
-  allowExtraPositionals?: boolean;
-  prepare?: BivariantCallback<
-    PreparedCommandInput,
-    unknown | Promise<unknown>
-  >;
-  handle: BivariantCallback<
-    TerminalCommandInput,
-    unknown | Promise<unknown>
-  >;
-};
+type ContextFactory<T extends readonly TerminalCommandDefinition[]> = (
+  prepared: PreparedCommand<T[number]>,
+  scope: ResourceScope
+) => SharedCommandContext<T[number]> | Promise<SharedCommandContext<T[number]>>;
 
-type PreparedCommandInput = {
-  options: Record<string, unknown>;
-  provided: Record<string, boolean>;
-  positionals: string[];
-};
-
-type TerminalCommandInput = PreparedCommandInput & {
-  context: unknown;
-  payload?: unknown;
-};
+type ContextOptions<T extends readonly TerminalCommandDefinition[]> =
+  undefined extends SharedCommandContext<T[number]>
+    ? { createContext?: ContextFactory<T> }
+    : { createContext: ContextFactory<T> };
 
 // Empty registries can report errors for commands loaded elsewhere.
 type TerminalErrorPreparedCommand<
@@ -145,8 +139,10 @@ type TerminalErrorPreparedCommand<
  */
 export type TerminalAppOptions<
   TCommands extends readonly TerminalCommandDefinition[]
-> = {
+> = ContextOptions<TCommands> & {
   commands: Commands<TCommands>;
+  /** Enable reserved help/version flags without running command preparation. */
+  shortcuts?: TerminalShortcuts<TCommands[number]>;
   /** Custom presentation facade. */
   presentation?: Presentation;
   /** Custom output facade. */
@@ -175,16 +171,10 @@ export type TerminalApp<
     error: unknown,
     context?: TerminalErrorContext<TerminalErrorPreparedCommand<TCommands>>
   ): Promise<number>;
-  /** No application context required. */
-  prepare(
-    args: readonly string[],
-    options?: CommandResolutionOptions
-  ): Promise<PreparedCommand<TCommands[number]>>;
-  /** Runs an already prepared command through terminal rendering and output. */
-  runPrepared<TPrepared extends PreparedCommand<TCommands[number]>>(
-    prepared: TPrepared,
-    context: CommandContext<TPrepared['command']>
-  ): Promise<number>;
+  /** Prepare an executable command for later managed execution. */
+  prepare(args: readonly string[]): Promise<PreparedCommand<TCommands[number]>>;
+  /** Acquire context, execute, deliver output and release resources. */
+  runPrepared(prepared: PreparedCommand<TCommands[number]>): Promise<number>;
   /**
    * Renders and writes already obtained terminal output.
    *
@@ -204,12 +194,8 @@ export type TerminalApp<
     prepared: PreparedCommand<TCommands[number]>,
     output: TerminalCommandOutput
   ): Promise<TerminalOutputAttempt>;
-  /** Returns a process-style exit code. */
-  run(
-    args: readonly string[],
-    context: CommandContext<TCommands[number]>,
-    options?: CommandResolutionOptions
-  ): Promise<number>;
+  /** Dispatch a shortcut or run a complete managed command. */
+  run(args: readonly string[]): Promise<number>;
 };
 
 /**
@@ -242,8 +228,8 @@ export function isTerminalCommandOutput(
  * Composes command mechanics, presentation rendering, and output delivery into
  * a terminal application boundary.
  *
- * Command handlers keep ownership of application work; this facade only
- * prepares commands, renders supported terminal results, and writes output.
+ * Handlers own application work. The terminal keeps resources open through
+ * output delivery and reports failures only after cleanup.
  *
  * An empty command registry is supported for bootstrap-only presentation,
  * output, and error reporting. Its error policy receives caller-provided
@@ -256,6 +242,9 @@ export function createTerminalApp<
 ): TerminalApp<TCommands> {
   type TPrepared = PreparedCommand<TCommands[number]>;
 
+  const { commands, createContext } = options;
+  const shortcuts = { ...options.shortcuts };
+  const schema = shortcutOptions(commands.definitions, shortcuts);
   const presentation = options.presentation ?? createPresentation();
   const output = options.output ?? createOutput();
   const resolveFormat = options.resolveFormat ?? resolvePreparedFormat;
@@ -295,6 +284,7 @@ export function createTerminalApp<
     let renderedOutput: RenderedTerminalOutput;
 
     try {
+      assertPreparedCommand(commands.registry, prepared);
       renderedOutput = renderTerminalOutput(
         terminalOutput,
         resolveFormat(prepared),
@@ -315,69 +305,88 @@ export function createTerminalApp<
     }
   }
 
-  async function runPrepared<TSelected extends TPrepared>(
-    prepared: TSelected,
-    context: CommandContext<TSelected['command']>
-  ): Promise<number> {
-    return runPreparedTerminalCommand(prepared, context);
-  }
-
-  async function runPreparedTerminalCommand(
+  async function runPrepared(
     prepared: TPrepared,
-    context: CommandContext<TCommands[number]>,
-    sourceArgs?: readonly string[]
+    args?: readonly string[]
   ): Promise<number> {
-    let result: unknown;
+    // A foreign or copied command must never reach the context factory.
+    assertPreparedCommand(commands.registry, prepared);
 
-    try {
-      result = await options.commands.run(prepared, context);
-    }
-    catch (error) {
-      return reportError(error, createPreparedErrorContext(
-        'execute',
-        prepared,
-        sourceArgs
-      ));
-    }
+    const failure = await runWithResources<SharedCommandContext<TCommands[number]>>(
+      (scope) => createContext
+        ? createContext(prepared, scope)
+        : undefined as SharedCommandContext<TCommands[number]>,
+      (context) => commands.run(prepared, context),
+      (result) => tryWritePreparedOutput(prepared, result)
+    );
 
-    const attempt = await tryWritePreparedOutput(prepared, result);
-
-    if (attempt.ok) {
+    if (!failure) {
       return successExitCode;
     }
 
-    return reportError(attempt.error, createPreparedErrorContext(
-      attempt.phase,
-      prepared,
-      sourceArgs
-    ));
+    return reportError(failure.error, createPreparedErrorContext(failure.phase, prepared, args));
+  }
+
+  async function runShortcut(shortcut: Shortcut, args: readonly string[]): Promise<number> {
+    let phase: 'render' | 'write' = 'render';
+
+    try {
+      const text = await shortcut.render();
+
+      if (typeof text !== 'string') {
+        throw new TypeError('Expected shortcut text');
+      }
+
+      phase = 'write';
+      await output.write(text);
+      return successExitCode;
+    }
+    catch (error) {
+      return reportError(error, { phase, shortcut: shortcut.name, args });
+    }
+  }
+
+  async function prepareInput(args: readonly string[]) {
+    const invocation = parseInvocation(commands.registry, args, schema);
+    const shortcut = selectShortcut(invocation, schema, shortcuts);
+
+    if (shortcut) {
+      return { shortcut };
+    }
+
+    return { prepared: await prepareInvocation(commands.registry, invocation) };
   }
 
   return {
-    commands: options.commands,
+    commands,
     presentation,
     output,
     reportError,
-    prepare(args, commandOptions) {
-      return options.commands.prepare(args, commandOptions);
+    async prepare(args) {
+      const input = await prepareInput(args);
+
+      if (input.shortcut) {
+        throw new CliUsageError('Terminal shortcuts must be dispatched by app.run()');
+      }
+
+      return input.prepared;
     },
     runPrepared,
     writePreparedOutput,
     tryWritePreparedOutput,
-    async run(args, context, commandOptions) {
-      let prepared: TPrepared;
+    async run(args) {
+      let input: Awaited<ReturnType<typeof prepareInput>>;
 
       try {
-        prepared = await options.commands.prepare(args, commandOptions);
+        input = await prepareInput(args);
       }
       catch (error) {
-        return reportError(error, {
-          phase: 'prepare',
-          args
-        });
+        return reportError(error, { phase: 'prepare', args });
       }
 
-      return runPreparedTerminalCommand(prepared, context, args);
+      return input.shortcut
+        ? runShortcut(input.shortcut, args)
+        : runPrepared(input.prepared, args);
     }
   };
 }
@@ -427,7 +436,7 @@ async function writeTerminalOutput(
 }
 
 function createPreparedErrorContext<TPrepared>(
-  phase: 'execute' | 'render' | 'write',
+  phase: 'acquire' | 'execute' | 'render' | 'write' | 'cleanup',
   prepared: TPrepared,
   args: readonly string[] | undefined
 ): TerminalErrorContext<TPrepared> {

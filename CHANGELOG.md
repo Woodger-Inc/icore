@@ -10,6 +10,29 @@ Version boundaries from `1.0.12` through `1.0.19` were checked against npm `gitH
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-12
+
+See the [migration guide](docs/migration-4.md) for the new declaration and execution contracts.
+
+### Changed
+
+- Select the longest command path before parsing options. Removed option-first dispatch and the `strict` switch.
+- Register opaque command descriptors. Bound registries and direct runners accept only descriptors from their builder. Pass `metadataRequired` to the builder at runtime.
+- Require the payload producer and validate the issuing registry on every prepared execution. The low-level `runPreparedCommand` takes the registry first.
+- Supply terminal context through `createContext`. Terminal handlers return supported output only. Mixed command registries require a common context until narrowed.
+- Enforce safe integers and reject decimal fractions that would round to integers. Invalid integer input retains its original text in structured details.
+
+### Added
+
+- Resolve invocation metadata from the prepared payload.
+- Dispatch configured help and version shortcuts in the same parse as command options.
+- Register cleanup through `scope.defer()`. Report acquisition and cleanup failures with their own phases and preserve the primary failure during cleanup.
+
+### Fixed
+
+- Await Node writable callbacks as well as backpressure and reject writes to failed streams.
+- Check code-specific error details at construction and in error guards, including errors from another package copy.
+
 ## [3.0.2] - 2026-12-02
 
 ### Changed
@@ -442,6 +465,7 @@ Version boundaries from `1.0.12` through `1.0.19` were checked against npm `gitH
 - Detailed changelog entries were not maintained for these releases.
 
 [Unreleased]: https://github.com/woodger/icore/commits/develop
+[4.0.0]: https://www.npmjs.com/package/icore/v/4.0.0
 [3.0.2]: https://www.npmjs.com/package/icore/v/3.0.2
 [3.0.1]: https://www.npmjs.com/package/icore/v/3.0.1
 [3.0.0]: https://www.npmjs.com/package/icore/v/3.0.0

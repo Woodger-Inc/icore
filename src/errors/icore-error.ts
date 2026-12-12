@@ -64,7 +64,7 @@ type InvalidOptionTypeDetails = OptionIdentityDetails & (
   }
   | {
     expected: 'integer';
-    value: number;
+    value: string | number;
   }
   | {
     expected: 'minimum';
@@ -170,6 +170,10 @@ const icoreErrorCategoryByCode = {
 
 const icoreErrorBrand = Symbol.for('icore.error.IcoreError.v1');
 
+type ErrorArguments<TCode extends IcoreErrorCode> = {
+  [K in TCode]: [code: K, message: string, details: IcoreErrorDetails<K>]
+}[TCode];
+
 /**
  * Error thrown by `icore` for CLI parsing, option validation, command
  * resolution, and schema configuration failures.
@@ -184,12 +188,13 @@ export class IcoreError<
   /** Structured error details. */
   readonly details: IcoreErrorDetails<TCode>;
 
-  constructor(
-    code: TCode,
-    message: string,
-    details: IcoreErrorDetails<TCode>
-  ) {
+  constructor(...args: ErrorArguments<TCode>) {
+    const [code, message, details] = args;
     super(message);
+
+    if (!IcoreError.isIcoreErrorCode(code) || !validDetails(code, details)) {
+      throw new TypeError('Invalid icore error code or details');
+    }
 
     this.name = 'IcoreError';
     this.code = code;
@@ -226,7 +231,7 @@ export class IcoreError<
         return false;
       }
 
-      return IcoreError.isDetailsRecord(error['details']);
+      return validDetails(errorCode, error['details']);
     }
     catch {
       return false;
@@ -287,4 +292,95 @@ export function isIcoreError(
   return code === undefined
     ? IcoreError.is(error)
     : IcoreError.is(error, code);
+}
+
+function isScalar(value: unknown): value is number | string {
+  return typeof value === 'number' || typeof value === 'string';
+}
+
+function isList(value: unknown, accepts: (item: unknown) => boolean): boolean {
+  if (!Array.isArray(value)) {
+    return false;
+  }
+
+  // Array.every skips holes, which would leave an unsound element type.
+  for (const item of value as unknown[]) {
+    if (!accepts(item)) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+function isString(value: unknown): value is string {
+  return typeof value === 'string';
+}
+
+/** Validate the discriminated details contract at both construction and recognition. */
+function validDetails(code: IcoreErrorCode, input: unknown): boolean {
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    return false;
+  }
+
+  const details = input as DetailsRecord;
+  const { command, option, argument, reason, expected, value } = details;
+  const identity = isString(argument) && isString(option);
+
+  switch (code) {
+    case 'UNKNOWN_COMMAND':
+      return isString(command) && isList(details['positionals'], isString)
+        && (reason === 'unresolved'
+          || (reason === 'path-mismatch' && isList(details['path'], isString)));
+    case 'UNEXPECTED_ARGUMENT':
+      return isString(argument) && (
+        reason === 'malformed-option' || reason === 'option-before-command'
+        || (reason === 'unknown-option' && identity)
+      );
+    case 'DUPLICATE_ARGUMENT':
+      return identity;
+    case 'EXPECTED_REQUIRED_ARGUMENT':
+      return (reason === 'option' && identity)
+        || (reason === 'positional' && isString(argument) && isString(details['positional']));
+    case 'UNEXPECTED_POSITIONAL':
+      return isString(command) && isString(details['positional'])
+        && isList(details['positionals'], isString)
+        && (!('matchedPath' in details) || isList(details['matchedPath'], isString));
+    case 'INVALID_OPTION_ALIAS':
+      return identity && Object.hasOwn(details, 'alias');
+    case 'DUPLICATE_ALIAS':
+      return isString(argument) && isString(details['alias']);
+    case 'DUPLICATE_COMMAND':
+      return isString(command);
+    case 'INVALID_OPTION_CHOICE':
+      return identity && isScalar(value) && isList(details['choices'], isScalar);
+    case 'INVALID_OPTION_TYPE':
+    case 'INVALID_OPTION_DEFAULT': {
+      if (!identity || !Object.hasOwn(details, 'value')) {
+        return false;
+      }
+
+      const isDefault = code === 'INVALID_OPTION_DEFAULT';
+
+      switch (expected) {
+        case 'number':
+        case 'string':
+          return true;
+        case 'boolean':
+          return isDefault;
+        case 'boolean flag':
+          return !isDefault;
+        case 'choice':
+          return isDefault && isScalar(value) && isList(details['choices'], isScalar);
+        case 'integer':
+          return typeof value === 'number' || (!isDefault && isString(value));
+        case 'minimum':
+          return typeof value === 'number' && typeof details['min'] === 'number';
+        case 'maximum':
+          return typeof value === 'number' && typeof details['max'] === 'number';
+        default:
+          return false;
+      }
+    }
+  }
 }
