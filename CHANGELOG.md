@@ -14,12 +14,18 @@ Version boundaries from `1.0.12` through `1.0.19` were checked against npm `gitH
 
 See the [migration guide](docs/migration-4.md) for the new declaration and execution contracts.
 
+### Removed
+
+- Removed the `CommandResolutionOptions` type and the `strict` flag. All commands now require the full path before options.
+- Removed the context argument from `app.run` and `app.runPrepared`. Supply a `createContext` factory when constructing the terminal app.
+
 ### Changed
 
-- Select the longest command path before parsing options. Removed option-first dispatch and the `strict` switch.
+- Type declarations now use `NoInfer` and require TypeScript 5.4 or later.
+- Select the longest command path before parsing options. Validation failures stay with that path.
 - Register opaque command descriptors. Bound registries and direct runners accept only descriptors from their builder. Pass `metadataRequired` to the builder at runtime.
 - Require the payload producer and validate the issuing registry on every prepared execution. The low-level `runPreparedCommand` takes the registry first.
-- Supply terminal context through `createContext`. Terminal handlers return supported output only. Mixed command registries require a common context until narrowed.
+- Terminal handlers return supported output only. Mixed command registries require a common context until narrowed.
 - Enforce safe integers and reject decimal fractions that would round to integers. Invalid integer input retains its original text in structured details.
 
 ### Added

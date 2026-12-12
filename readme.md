@@ -13,7 +13,7 @@ Upgrading from 3.x? See the [4.0 migration guide](docs/migration-4.md).
 
 ## Installation
 
-Install the package in your project.
+Use Node.js 16.9.0 or later. The bundled type declarations use [`NoInfer`](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-4.html#the-noinfer-utility-type) and require TypeScript 5.4 or later.
 
 ```sh
 npm install icore

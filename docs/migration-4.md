@@ -2,6 +2,8 @@
 
 Keep CLI types, resource wiring, rendering and error policy in bootstrap. Convert input to application requests before passing it into a use case. Application and domain code can keep their own types and errors.
 
+For TypeScript projects, upgrade to TypeScript 5.4 or later before updating `icore`. The declarations use the built-in [`NoInfer` type](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-4.html#the-noinfer-utility-type).
+
 ## Managed execution
 
 This example loads a file only after checking the requested offset. Help and version open no files. The same declaration supplies the command path, alias and resource requirements.
@@ -75,7 +77,7 @@ void main();
 
 ## Input and dispatch
 
-- Remove the `strict` option. Put the complete command path before flags. Change `--raw stream run` to `stream run --raw`. Canonical paths and aliases use the same longest-prefix rule.
+- Remove imports of `CommandResolutionOptions` and drop the options argument containing `strict` from preparation and execution calls. Put the complete command path before flags. Change `--raw stream run` to `stream run --raw`. Canonical paths and aliases use the same longest-prefix rule.
 - Pass argv once to the terminal. Remove preliminary global parsing from the runner. Use `mergeOptionsSchema` to include shared execution options in each relevant command.
 - Configuring `shortcuts.help` reserves `--help` and `-h`. Configuring `shortcuts.version` reserves `--version` and `-v`. Route and alias conflicts fail during setup. Simultaneous shortcuts, duplicates and explicit boolean values fail during preparation.
 - `--help`, `files --help` and `read --help` work without required command options. The help callback receives the matched path and the descriptor when a full command matched. A string option consumes its next value even when that value looks like a shortcut. The `--` delimiter ends option parsing.
@@ -84,6 +86,7 @@ void main();
 ## Definitions and preparation
 
 - Supply `{ metadataRequired: true }` as the argument to `createCommand.withTypes<Bindings>()`. Remove the flag from the type argument. Use the same builder instance for definitions, registration and direct execution.
+- Keep `CommandDefinition` for the input to `define()`. For a registered command, infer the descriptor type with `typeof read` in the example above. Use `DefinedCommand` as the constraint for generic helpers that accept descriptors.
 - Supply aliases and hooks to `define()`. A descriptor has no public `handle` or `prepare`. For tests, inject dependencies before calling `define()` or create a fresh command from a definition factory. Registering object copies or changing descriptors after definition is unsupported.
 - Check semantic preconditions in `prepare`. Throw `CliUsageError` for application input errors. A typed payload requires a producer. A command without a payload may omit preparation. The library can enforce hook order, but only the application knows which semantic rules to check.
 - Choose dependencies in `resolveMetadata(payload, metadata)`. Read the per-call result from `prepared.metadata`. Static `prepared.command.metadata` stays available for help. Treat application-owned payloads and metadata as immutable. The library freezes its own envelopes, paths, option values, presence maps and positionals.
@@ -91,7 +94,7 @@ void main();
 ## Execution and failures
 
 - Replace `app.run(args, context)` with `app.run(args)`. Move acquisition into `createContext(prepared, scope)`. Register cleanup immediately after each successful acquisition. If initialization can fail after allocating a resource, register cleanup before initializing it.
-- Use `app.prepare(args)` followed by `app.runPrepared(prepared)` for command-only execution with a pause between validation and acquisition. Shortcuts are dispatched by `app.run`. Copies and preparations from another registry fail before acquisition.
+- If execution pauses after validation, call `app.prepare(args)` and replace `app.runPrepared(prepared, context)` with `app.runPrepared(prepared)`. The app calls `createContext` when execution resumes. Shortcuts are dispatched by `app.run`. Copies and preparations from another registry fail before acquisition.
 - Return a string, a presentation result, an async iterable of strings or no output. The app awaits delivery and closes resources in reverse order. For long-lived services, keep the handler pending until shutdown and close the transport before releasing its dependencies. The application owns signals and interactive output.
 - Error policies can distinguish `prepare`, `acquire`, `execute`, `render`, `write`, `cleanup` and `external`. Shortcut render and write errors carry `shortcut`. If a primary failure and cleanup both fail, the policy receives the original phase and an `AggregateError` with the primary failure first. The default policy returns 1. A failing stderr writer rejects the reporting operation.
 - For a host that owns its own lifecycle or returns a service handle, use `commands.prepare(args)` and `commands.run(prepared, context)`. Narrow mixed contexts with `isPreparedCommandName`. The low-level form is `runPreparedCommand(commands.registry, prepared, context)`. The host must await output, handle stream failures and close its resources.
