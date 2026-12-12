@@ -11,7 +11,7 @@ import {
   runPreparedCommand
 } from './index';
 
-// These exports exercise declaration emit for applications that publish their own CLI modules.
+// Эти экспорты проверяют генерацию деклараций для приложений, публикующих собственные команды.
 const builder = createCommand.withTypes<{
   context: { id: string };
   metadata: { resources: readonly string[] };
@@ -61,15 +61,15 @@ async function assertMixedRegistryTypes(): Promise<void> {
   const mixed = createCommands([list, show]);
   const selected = await mixed.prepare(['show']);
 
-  // @ts-expect-error The route is still a union, so the context must work for both.
+  // @ts-expect-error До уточнения команды контекст должен подходить обоим обработчикам.
   await mixed.run(selected, { id: 'store' });
-  // @ts-expect-error Raw arguments cannot narrow the selected handler.
+  // @ts-expect-error По массиву аргументов нельзя сузить тип команды.
   await mixed.runFromArgs(['show'], { id: 'store' });
-  // @ts-expect-error A low-level prepared execution requires the same common context.
+  // @ts-expect-error Прямой вызов тоже требует общего контекста.
   await runPreparedCommand(mixed.registry, selected, { id: 'store' });
-  // @ts-expect-error The low-level registry also checks the common context.
+  // @ts-expect-error Для всего реестра требуется общий контекст.
   await runCommandFromRegistry(mixed.registry, ['show'], { id: 'store' });
-  // @ts-expect-error Executing a union of definitions does not narrow it either.
+  // @ts-expect-error Тип выбранной команды всё ещё объединяет оба варианта.
   await runCommand(selected.command, ['show'], { id: 'store' });
 
   if (isPreparedCommandName(selected, 'show')) {

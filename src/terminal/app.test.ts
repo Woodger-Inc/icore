@@ -316,11 +316,11 @@ describe('createTerminalApp', () => {
     assert.equal(memory.read().stderr, '');
 
     function assertContextContract(selected: PreparedCommand<typeof account>): void {
-      // @ts-expect-error A prepared command cannot override the context factory.
+      // @ts-expect-error Нельзя подменить фабрику контекста при запуске.
       void app.runPrepared(selected, { projectId: 'project-id' });
       createTerminalApp({
         commands: app.commands,
-        // @ts-expect-error The factory must handle every route in the registry.
+        // @ts-expect-error Фабрика должна поддерживать все команды реестра.
         createContext: () => ({ projectId: 'project-id' })
       });
     }
@@ -708,7 +708,7 @@ describe('createTerminalApp', () => {
     assert.equal(isTerminalCommandOutput(server), false);
 
     function assertOutputContract(): void {
-      // @ts-expect-error A lifecycle handle cannot cross the terminal output boundary.
+      // @ts-expect-error Объект управления ресурсом нельзя вывести в терминал.
       createTerminalApp({ commands });
     }
 
@@ -955,17 +955,17 @@ describe('createTerminalApp', () => {
 
       const registeredApp = createTerminalApp({ commands });
 
-      // @ts-expect-error A registered app requires its own prepared command type.
+      // @ts-expect-error Приложение ожидает тип команды из своего реестра.
       void registeredApp.reportError(failure, context);
-      // @ts-expect-error An empty registry cannot execute a prepared command.
+      // @ts-expect-error Пустой реестр не может запустить команду.
       void app.runPrepared(prepared);
-      // @ts-expect-error An empty registry cannot write prepared command output.
+      // @ts-expect-error Пустой реестр не может вывести результат команды.
       void app.writePreparedOutput(prepared, undefined);
-      // @ts-expect-error Capturing output failures still requires a registered command.
+      // @ts-expect-error Для перехвата ошибки вывода тоже нужна команда реестра.
       void app.tryWritePreparedOutput(prepared, undefined);
-      // @ts-expect-error Capturing failures still requires supported terminal output.
+      // @ts-expect-error Перехват ошибок не расширяет набор допустимых результатов.
       void registeredApp.tryWritePreparedOutput(prepared, { unsupported: true });
-      // @ts-expect-error Command error phases still require prepared data.
+      // @ts-expect-error Ошибка записи команды требует данных о команде.
       void app.reportError(failure, { phase: 'write' });
 
       const preparation: Promise<never> = app.prepare(args);

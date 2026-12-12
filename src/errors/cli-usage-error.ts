@@ -1,14 +1,8 @@
 /**
- * The CLI usage error module provides a shared marker for application-owned
- * command-line input validation.
+ * Модуль помечает ошибки прикладной проверки аргументов и распознаёт ошибки ввода из совместимых
+ * копий пакета.
  *
- * Allowed here:
- * - marking application semantic validation failures as CLI usage errors;
- * - recognizing both application and `icore` usage errors;
- * - recognizing compatible errors from another physical package copy.
- *
- * This file must not contain validation rules, error rendering, help text, or
- * process exit-code policy.
+ * Правила проверки, текст справки, вывод сообщений и выбор кода завершения остаются в приложении.
  */
 
 import { isIcoreError, type AnyIcoreError } from './icore-error';
@@ -20,10 +14,9 @@ type IcoreUsageError = Extract<
 
 const cliUsageErrorBrand = Symbol.for('icore.error.CliUsageError.v1');
 
-/**
- * Marks an application-owned semantic validation failure as invalid CLI usage.
- */
+/** Сообщает о нарушении прикладного правила при проверке аргументов команды. */
 export class CliUsageError extends Error {
+  /** Ставит общую метку для проверки из другой копии пакета. */
   constructor(message: string) {
     super(message);
 
@@ -34,12 +27,15 @@ export class CliUsageError extends Error {
     Object.setPrototypeOf(this, new.target.prototype);
   }
 
-  /** Recognizes application validation failures and usage-category icore errors. */
+  /** Распознаёт ошибки ввода как приложения, так и механизма команд. */
   static isUsageError(error: unknown): error is CliUsageError | IcoreUsageError {
     return CliUsageError.isCliUsageError(error)
       || (isIcoreError(error) && error.category === 'usage');
   }
 
+  /**
+   * Проверяет класс или собственную метку и безопасно отклоняет объекты с недоступными свойствами.
+   */
   private static isCliUsageError(error: unknown): error is CliUsageError {
     try {
       if (!(error instanceof Error)) {
@@ -64,15 +60,13 @@ export class CliUsageError extends Error {
     }
   }
 
+  /** Унаследованная метка не подтверждает происхождение ошибки. */
   private static ownsProperty(value: object, key: PropertyKey): boolean {
     return Object.hasOwn(value, key);
   }
 }
 
-/**
- * Recognizes compatible application and `icore` CLI usage errors, including
- * errors created by another physical copy in the same JavaScript realm.
- */
+/** Распознаёт ошибки ввода из совместимых копий пакета в одной среде JavaScript. */
 export function isUsageError(error: unknown): error is CliUsageError | IcoreUsageError {
   return CliUsageError.isUsageError(error);
 }

@@ -1,87 +1,64 @@
 /**
- * The option schema module defines declarative primitive option contracts and
- * their inferred TypeScript result types.
+ * Модуль описывает опции команд, объединяет схемы и выводит типы значений и признаков их передачи.
  *
- * Allowed here:
- * - string, boolean, and number option contracts;
- * - schema merge mechanics;
- * - inferred parsed option and provided-option types;
- *
- * This file must not contain argv tokenization, value validation, or command
- * resolution.
+ * Разбор командной строки, проверка значений и выбор команды выполняются в других модулях.
  */
 
 type OptionBase<TType extends string, TValue> = {
-  /** Primitive option type. */
+  /** Тип значения после разбора. */
   type: TType;
-  /** One-letter short alias. */
+  /** Короткое имя из одной латинской буквы. */
   alias?: string;
-  /** Requires the option to be supplied unless a default is defined. */
+  /** Требует явной передачи опции, если нет значения по умолчанию. */
   required?: boolean;
   default?: TValue;
 };
 
 /**
- * Raw option value produced by `parseArgv` before schema validation.
- *
- * Long options with a value are stored as strings, flag-only options are
- * stored as `true`, and negated boolean options are stored as `false`.
+ * Значение до проверки по схеме. Опция со значением даёт строку, флаг даёт true, а отрицательная
+ * форма известной логической опции даёт false.
  */
 export type RawOptionValue = string | boolean;
 
 /**
- * Declarative string option contract.
- *
- * `choices` narrows the parsed value to a string literal union when the schema
- * is declared with `as const`.
+ * У строковой опции список choices, заданный через as const, сужает тип результата до перечисленных
+ * строк.
  */
 export type StringOption<TChoices extends readonly string[] = readonly string[]> =
   OptionBase<'string', TChoices[number] | string> & {
-    /** Allowed string values. */
+    /** Допустимые строки с учётом регистра. */
     choices?: TChoices;
   };
 
-/**
- * Declarative boolean flag contract.
- *
- * Boolean options accept flag form and schema-known negation unless flag
- * syntax is enforced.
- */
+/** Логическая опция допускает флаг и его отрицание, если схема не ограничивает синтаксис. */
 export type BooleanOption = OptionBase<'boolean', boolean> & {
-  /** Restricts boolean syntax. */
+  /** Разрешает только присутствие флага без явного значения и отрицания. */
   syntax?: 'flag';
 };
 
 /**
- * Declarative number option contract.
- *
- * Number options can require integer values and enforce inclusive `min` / `max`
- * bounds. Explicit CLI values use plain base-10 decimal notation; exponent
- * notation, leading plus signs, and noncanonical leading zeroes are rejected.
+ * Числовая опция с включительными границами. В командной строке допустима десятичная запись без
+ * экспоненты, знака плюс и лишних начальных нулей. Можно потребовать целое значение.
  */
 export type NumberOption<TChoices extends readonly number[] = readonly number[]> =
   OptionBase<'number', TChoices[number] | number> & {
-    /** Allowed numeric values. */
+    /** Допустимые числовые значения. */
     choices?: TChoices;
-    /** Requires a safe integer with no nonzero decimal fraction in the input. */
+    /** Требует безопасное целое число без ненулевой дробной части в исходной записи. */
     integer?: boolean;
-    /** Inclusive lower bound. */
+    /** Нижняя граница включительно. */
     min?: number;
-    /** Inclusive upper bound. */
+    /** Верхняя граница включительно. */
     max?: number;
   };
 
-/**
- * Any supported option definition.
- */
+/** Поддерживаемые варианты объявления опции. */
 export type OptionDefinition =
   | StringOption
   | BooleanOption
   | NumberOption;
 
-/**
- * Command option schema keyed by exact public CLI option names.
- */
+/** Ключи схемы совпадают с полными именами опций без префикса --. */
 export type OptionsSchema = Record<string, OptionDefinition>;
 
 type Simplify<TValue> = {
@@ -106,9 +83,7 @@ type MergeOptionsSchemasWithResult<
   >
   : TResult;
 
-/**
- * Infers the schema produced by `mergeOptionsSchema`.
- */
+/** Тип объединённой схемы учитывает порядок аргументов mergeOptionsSchema. */
 export type MergeOptionsSchemas<TSchemas extends readonly OptionsSchema[]> =
   MergeOptionsSchemasWithResult<TSchemas, Record<never, never>>;
 
@@ -138,10 +113,8 @@ type OptionIsAlwaysPresent<TOption> = TOption extends { required: true }
     : false;
 
 /**
- * Infers parsed option values from an option schema.
- *
- * Required options and options with defaults are always present. Optional
- * options without defaults are returned as `T | undefined`.
+ * Обязательные опции и опции со значением по умолчанию всегда определены. Остальные могут иметь
+ * значение undefined.
  */
 export type InferOptions<TSchema extends OptionsSchema> = {
   [TName in keyof TSchema]: OptionIsAlwaysPresent<TSchema[TName]> extends true
@@ -150,19 +123,16 @@ export type InferOptions<TSchema extends OptionsSchema> = {
 };
 
 /**
- * Infers an option presence map from an option schema.
- *
- * `true` means the user provided the option explicitly. Defaults do not make an
- * option provided.
+ * Для явно переданной опции признак равен true, даже если её значение совпадает со значением по
+ * умолчанию.
  */
 export type InferProvidedOptions<TSchema extends OptionsSchema> = {
   [TName in keyof TSchema]: boolean;
 };
 
 /**
- * Merges option schemas while preserving literal option definition types.
- *
- * Later schemas override earlier schemas with the same option name.
+ * Объединяет схемы с сохранением литеральных типов. При совпадении имён используется последнее
+ * объявление целиком.
  */
 export function mergeOptionsSchema<
   const TSchema extends OptionsSchema,

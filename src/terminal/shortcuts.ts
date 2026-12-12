@@ -1,6 +1,9 @@
 /**
- * Terminal shortcuts share the selected command's tokenizer. The application
- * provides text, while the terminal owns dispatch and output.
+ * Модуль распознаёт флаги справки и версии в уже разобранных аргументах и проверяет конфликты со
+ * схемами команд.
+ *
+ * Приложение задаёт текст, а терминал отвечает за вывод. Подготовка команды и открытие ресурсов для
+ * этих флагов не нужны.
  */
 
 import { validateAliases } from '../argv/parser';
@@ -9,17 +12,24 @@ import { CliUsageError } from '../errors/cli-usage-error';
 import { parseOptionsSubsetDetailed } from '../options/parser';
 import type { OptionsSchema } from '../options/schema';
 
+/** Подключение обработчика резервирует полное и короткое имена соответствующего флага. */
 export type TerminalShortcuts<C extends DefinedCommand> = {
-  /** Root or group help has no command. Aliases retain their matched path. */
+  /**
+   * Для корня и группы команда отсутствует. При вызове по альтернативному пути передаётся именно
+   * он.
+   */
   help?(target: { path: readonly string[]; command: C | undefined }): string | Promise<string>;
+  /** Возвращает готовый текст версии без привязки к команде. */
   version?(): string | Promise<string>;
 };
 
 export type Shortcut = {
   name: 'help' | 'version';
+  /** Вычисляет текст только на этапе вывода, после проверки флагов. */
   render(): string | Promise<string>;
 };
 
+/** Резервирует имена включённых флагов и отклоняет конфликты при создании приложения. */
 export function shortcutOptions<C extends DefinedCommand>(
   commands: readonly C[],
   shortcuts: TerminalShortcuts<C>
@@ -46,6 +56,10 @@ export function shortcutOptions<C extends DefinedCommand>(
   return schema;
 }
 
+/**
+ * Выбирает один служебный флаг и отклоняет неизвестные опции. Без такого флага проверку аргументов
+ * продолжает выбранная команда.
+ */
 export function selectShortcut<C extends DefinedCommand>(
   invocation: Invocation<C>,
   schema: OptionsSchema,
@@ -74,6 +88,7 @@ export function selectShortcut<C extends DefinedCommand>(
 
     return {
       name: 'help',
+      /** Передаёт в справку введённый путь, даже если он отличается от основного. */
       render: () => render({
         path: target?.matchedPath ?? invocation.positionals,
         command: target?.command

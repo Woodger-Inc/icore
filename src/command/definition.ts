@@ -1,6 +1,8 @@
 /**
- * Command declarations bind a schema, an optional preparation step and a handler.
- * Only the descriptor is public. Execution hooks stay private to this package.
+ * Модуль объявления команд связывает путь и схему опций с функциями приложения.
+ *
+ * Дескриптор хранит неизменяемую копию объявления. Обработчики доступны только внутри пакета. Выбор
+ * команды и порядок вызова обработчиков определяет реестр.
  */
 
 import type {
@@ -10,16 +12,18 @@ import type {
   OptionsSchema
 } from '../options/schema';
 
+/** Непустая последовательность слов без пробелов и начального дефиса. */
 export type CommandPath = readonly [string, ...string[]];
 
+/** Проверенные опции, признаки их явного задания и аргументы после пути команды. */
 export type PreparedCommandInput<TSchema extends OptionsSchema> = {
   readonly options: Readonly<InferOptions<TSchema>>;
   readonly provided: Readonly<InferProvidedOptions<TSchema>>;
   readonly positionals: readonly string[];
 };
 
-// Keep context and payload independent so an explicitly typed handler can
-// destructure either one without affecting inference of the other.
+// Типы контекста и результата подготовки выводятся независимо, даже когда обработчик явно задаёт
+// тип только одного из полей.
 export type CommandInput<
   TSchema extends OptionsSchema,
   TContext,
@@ -33,7 +37,7 @@ export type CommandInput<
 type Preparation<TSchema extends OptionsSchema, TPayload> =
   (input: PreparedCommandInput<TSchema>) => TPayload | Promise<TPayload>;
 
-// Keep prepare visible for inference before testing whether it is required.
+// Сначала выводим тип результата prepare, затем проверяем обязательность этой функции.
 type RequirePreparation<TSchema extends OptionsSchema, TPayload> =
   [TPayload] extends [void] ? unknown : { prepare: Preparation<TSchema, TPayload> };
 
@@ -52,7 +56,9 @@ type Description<
   readonly allowExtraPositionals?: boolean;
 };
 
-/** Input to define(). Only prepare can supply a payload to subsequent hooks. */
+/**
+ * Аргумент define(). Данные для обработчика и выбора метаданных может подготовить только prepare.
+ */
 export type CommandDefinition<
   TSchema extends OptionsSchema,
   TContext,
@@ -63,26 +69,30 @@ export type CommandDefinition<
   TAliases extends readonly CommandPath[] = readonly CommandPath[],
   TRequired extends boolean = false
 > = Description<TSchema, TPath, TAliases> & Metadata<TMetadata, TRequired> & {
+  /** Проверяет прикладные ограничения до создания контекста. */
   prepare?: Preparation<TSchema, TPayload>;
-  /** Select invocation metadata from the checked payload before acquiring resources. */
+  /** Уточняет метаданные по результату подготовки до открытия ресурсов. */
   resolveMetadata?: (
     payload: NoInfer<TPayload>,
     metadata: Metadata<TMetadata, TRequired>['metadata']
   ) => TMetadata | Promise<TMetadata>;
+  /** Выполняет команду с готовыми данными и контекстом приложения. */
   handle: (input: CommandInput<NoInfer<TSchema>, TContext, TPayload>) => TResult | Promise<TResult>;
 } & RequirePreparation<NoInfer<TSchema>, NoInfer<TPayload>>;
 
-// Private class members are omitted by object spread and mapped copies.
+// При копировании через spread или отображаемый тип закрытое поле теряется.
 declare class CommandIdentity {
   private readonly defined: void;
 }
 
 declare const commandTypes: unique symbol;
 
+/** Пути копируются вместе с их сегментами, даже если входные массивы изменяемы. */
 type SnapshotPaths<T extends readonly CommandPath[]> = {
   readonly [Index in keyof T]: Readonly<T[Index]>;
 };
 
+/** Из вложенных значений схемы отдельную копию получает только список choices. */
 type SnapshotOption<T> = T extends OptionDefinition ? {
   readonly [Key in keyof T]: Key extends 'choices' ? Readonly<T[Key]> : T[Key];
 } : never;
@@ -91,7 +101,7 @@ type SnapshotSchema<T extends OptionsSchema> = {
   readonly [Name in keyof T]: SnapshotOption<T[Name]>;
 };
 
-/** An immutable descriptor returned by define(). Carries inferred types without exposing hooks. */
+/** Неизменяемый дескриптор команды сохраняет выведенные типы и скрывает обработчики. */
 export type DefinedCommand<
   TSchema extends OptionsSchema = OptionsSchema,
   TContext = unknown,
@@ -114,11 +124,14 @@ export type DefinedCommand<
   };
 };
 
+/** Контекст приложения, необходимый обработчику выбранной команды. */
 export type CommandContext<C extends DefinedCommand> = C[typeof commandTypes]['context'];
+/** Тип результата после завершения асинхронного обработчика. */
 export type CommandResult<C extends DefinedCommand> = Awaited<C[typeof commandTypes]['result']>;
+/** Данные, которые prepare передаёт обработчику. */
 export type CommandPayload<C extends DefinedCommand> = C[typeof commandTypes]['payload'];
 
-/** Without narrowing the route, a context must work for every possible handler. */
+/** До уточнения имени команды контекст должен подходить каждому возможному обработчику. */
 export type SharedCommandContext<C extends DefinedCommand> =
   (C extends DefinedCommand ? (context: CommandContext<C>) => void : never) extends
     (context: infer TContext) => void ? TContext : never;
@@ -135,10 +148,13 @@ type CommandPathName<TPath extends readonly string[]> =
         ? `${THead} ${CommandPathName<TRest>}`
         : never;
 
+/** Имя из слов основного пути, разделённых пробелами. */
 export type CommandName<C extends DefinedCommand> = CommandPathName<C['path']>;
+/** Основной и альтернативные пути, допустимые при вызове команды. */
 export type CommandAcceptedPath<C extends DefinedCommand> =
   C['path'] | C[typeof commandTypes]['aliases'][number];
 
+/** Общие типы команд одного приложения. Обязательность метаданных задаёт withTypes(). */
 export type CommandTypeBindings = {
   context: unknown;
   result: unknown;
@@ -148,11 +164,12 @@ export type CommandTypeBindings = {
 
 declare const boundTypes: unique symbol;
 
+/** Закрытая метка связывает дескриптор с типами его конструктора. */
 export type BoundDefinition<T extends CommandTypeBindings> = DefinedCommand & {
   readonly [boundTypes]: (bindings: T) => T;
 };
 
-/** Named return type for definitions re-exported in consumer declaration files. */
+/** Именованный тип позволяет приложению экспортировать команду в собственных декларациях. */
 export type BoundCommandDefinition<
   T extends CommandTypeBindings,
   S extends OptionsSchema,
@@ -171,6 +188,7 @@ export type BoundCommandDefinition<
   T['metadataRequired'] extends true ? true : false
 > & Pick<BoundDefinition<T>, typeof boundTypes>;
 
+/** При выводе типа результата сохраняется конкретный вариант, возвращаемый командой. */
 export type BoundDefineCommand<T extends CommandTypeBindings> = <
   const S extends OptionsSchema,
   const P extends CommandPath,
@@ -198,6 +216,7 @@ type Hooks = {
 
 const hooks = new WeakMap<DefinedCommand, Hooks>();
 
+/** Возвращает обработчики только для исходного дескриптора. У копии нет записи в таблице. */
 export function commandHooks(command: DefinedCommand): Hooks {
   const implementation = hooks.get(command);
 
@@ -208,6 +227,10 @@ export function commandHooks(command: DefinedCommand): Hooks {
   return implementation;
 }
 
+/**
+ * Проверяет копию пути. При разворачивании массива пропуски превращаются в явные значения
+ * undefined, которые нельзя принять за сегменты пути.
+ */
 function copyPath(path: CommandPath): CommandPath {
   const words = [...path] as const;
 
@@ -224,6 +247,7 @@ function copyPath(path: CommandPath): CommandPath {
   return Object.freeze(words);
 }
 
+/** Копирует и замораживает схему, каждую опцию и список допустимых значений. */
 function copySchema(options: OptionsSchema): OptionsSchema {
   return Object.freeze(Object.fromEntries(Object.entries(options).map(([name, option]) => {
     const choices = 'choices' in option && option.choices !== undefined
@@ -234,6 +258,10 @@ function copySchema(options: OptionsSchema): OptionsSchema {
   }))) as OptionsSchema;
 }
 
+/**
+ * Проверяет обработчик и пути, затем создаёт дескриптор для регистрации. Метаданные принадлежат
+ * приложению и сохраняются по ссылке.
+ */
 export function defineCommand<
   const S extends OptionsSchema,
   const P extends CommandPath,
@@ -258,7 +286,7 @@ export function defineCommand<
     options: copySchema(options)
   }) as unknown as DefinedCommand<S, Context, Result, P, M, Payload, A>;
 
-  // Erase schema-specific callback types only inside the private hook table.
+  // Точные типы обработчиков стираются только в закрытой таблице. Ключом служит сам дескриптор.
   hooks.set(descriptor, { prepare, handle, resolveMetadata } as unknown as Hooks);
   return descriptor;
 }

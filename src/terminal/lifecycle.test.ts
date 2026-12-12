@@ -24,7 +24,7 @@ describe('createTerminalApp', () => {
       path: ['read'],
       options: {},
       metadata: 'store',
-      // @ts-expect-error Exercise a JavaScript resolver that drops required metadata.
+      // @ts-expect-error Проверяем потерю обязательных метаданных при вызове из JavaScript.
       async resolveMetadata() { return undefined; },
       handle() { return 'unexpected'; }
     });
@@ -115,9 +115,9 @@ describe('createTerminalApp', () => {
     assert.throws(() => current?.defer(() => {}), /registration is closed/);
 
     function assertContextRequired(): void {
-      // @ts-expect-error A required context must be provided by an actual factory.
+      // @ts-expect-error Обязательный контекст требует фабрики.
       createTerminalApp({ commands: commands.registry([list]) });
-      // @ts-expect-error A caller cannot inject an eager context.
+      // @ts-expect-error Готовый контекст нельзя передавать до проверки аргументов.
       void app.run(['list'], { label: 'unvalidated' });
     }
 

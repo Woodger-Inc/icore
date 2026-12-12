@@ -1,14 +1,8 @@
 /**
- * The package entrypoint exposes the supported command mechanics API.
+ * Точка входа пакета определяет доступные приложениям функции и типы CLI.
  *
- * Allowed here:
- * - re-exporting public argv parser contracts;
- * - re-exporting public option schema contracts;
- * - re-exporting public command registry contracts;
- * - re-exporting public presentation and semantic output contracts;
- * - re-exporting public terminal app composition contracts;
- *
- * This file must not contain parser, validator, or command execution logic.
+ * Здесь собраны публичные контракты разбора аргументов, команд, представления, вывода и
+ * терминального приложения. Реализация остаётся в профильных модулях.
  */
 
 export { parseArgv, type ParsedArgv } from './argv/parser';

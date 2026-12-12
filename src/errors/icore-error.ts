@@ -1,15 +1,9 @@
 /**
- * The error module defines machine-readable errors emitted by CLI mechanics.
+ * Модуль определяет коды ошибок CLI, их категории и структуру данных для каждого кода. Проверяет
+ * соответствие кода и данных при создании и распознавании ошибки, в том числе из другой копии
+ * пакета.
  *
- * Allowed here:
- * - defining stable error codes;
- * - correlating error codes with structured details;
- * - preserving human-readable messages on Error instances;
- * - carrying structured details for application-level handling;
- * - narrowing unknown errors by their stable codes;
- * - recognizing compatible errors from another physical package copy;
- *
- * This file must not contain parser, validator, or command resolution logic.
+ * Разбор аргументов, проверка значений опций и поиск команд остаются в вызывающих модулях.
  */
 
 type OptionIdentityDetails = {
@@ -104,7 +98,7 @@ type InvalidOptionDefaultDetails = OptionIdentityDetails & (
   }
 );
 
-/** Structured details protocol keyed by every stable `IcoreError` code. */
+/** Определяет состав данных для каждого кода ошибки. */
 export type IcoreErrorDetailsMap = {
   UNKNOWN_COMMAND: UnknownCommandDetails;
   UNEXPECTED_ARGUMENT: UnexpectedArgumentDetails;
@@ -134,22 +128,19 @@ export type IcoreErrorDetailsMap = {
   };
 };
 
-/** Stable machine-readable error code for `icore` CLI mechanics errors. */
+/** Стабильный код, по которому приложение обрабатывает ошибку без разбора её текста. */
 export type IcoreErrorCode = keyof IcoreErrorDetailsMap;
 
-/** Structured details for one exact `IcoreError` code. */
+/** Поля ошибки, соответствующие выбранному коду. */
 export type IcoreErrorDetails<TCode extends IcoreErrorCode> =
   Readonly<IcoreErrorDetailsMap[TCode]>;
 
-/**
- * Stable category for distinguishing user input failures from invalid command
- * or option definitions.
- */
+/** Отличает ошибку пользовательского ввода от ошибки в объявлении команды или опции. */
 export type IcoreErrorCategory = 'usage' | 'definition';
 
 type DetailsRecord = Readonly<Record<string, unknown>>;
 
-/** Distributed union preserving the correlation between code and details. */
+/** Объединение сохраняет связь кода с типом данных после сужения. */
 export type AnyIcoreError = {
   [TCode in IcoreErrorCode]: IcoreError<TCode>;
 }[IcoreErrorCode];
@@ -174,20 +165,18 @@ type ErrorArguments<TCode extends IcoreErrorCode> = {
   [K in TCode]: [code: K, message: string, details: IcoreErrorDetails<K>]
 }[TCode];
 
-/**
- * Error thrown by `icore` for CLI parsing, option validation, command
- * resolution, and schema configuration failures.
- */
+/** Ошибка разбора аргументов, выбора команды, проверки опции или настройки схемы. */
 export class IcoreError<
   TCode extends IcoreErrorCode = IcoreErrorCode
 > extends Error {
-  /** Stable machine-readable code. */
+  /** Машиночитаемый код ошибки. */
   readonly code: TCode;
-  /** Stable high-level error category. */
+  /** Категория определяется кодом. */
   readonly category: typeof icoreErrorCategoryByCode[TCode];
-  /** Structured error details. */
+  /** Данные для программной обработки ошибки. */
   readonly details: IcoreErrorDetails<TCode>;
 
+  /** Отклоняет неизвестный код и несовместимые с ним данные до установки общей метки. */
   constructor(...args: ErrorArguments<TCode>) {
     const [code, message, details] = args;
     super(message);
@@ -206,9 +195,11 @@ export class IcoreError<
     Object.setPrototypeOf(this, new.target.prototype);
   }
 
-  /** Recognizes compatible errors and optionally checks one exact error code. */
+  /** Проверяет происхождение ошибки и соответствие данных её коду. */
   static is(error: unknown): error is AnyIcoreError;
+  /** При заданном коде дополнительно уточняет тип данных ошибки. */
   static is<TCode extends IcoreErrorCode>(error: unknown, code: TCode): error is IcoreError<TCode>;
+  /** Если чтение полей постороннего объекта завершается ошибкой, проверка возвращает false. */
   static is(error: unknown, code?: IcoreErrorCode): error is AnyIcoreError {
     try {
       if (!IcoreError.hasIcoreErrorIdentity(error)) {
@@ -232,6 +223,7 @@ export class IcoreError<
     }
   }
 
+  /** Ошибку из другой копии пакета распознаём по собственной метке экземпляра. */
   private static hasIcoreErrorIdentity(error: unknown): error is Error & DetailsRecord {
     if (!(error instanceof Error) || !IcoreError.isDetailsRecord(error)) {
       return false;
@@ -251,48 +243,51 @@ export class IcoreError<
     return false;
   }
 
+  /** Учитывает только коды, для которых задана категория. */
   private static isIcoreErrorCode(value: unknown): value is IcoreErrorCode {
     return typeof value === 'string'
       && IcoreError.ownsProperty(icoreErrorCategoryByCode, value);
   }
 
+  /** Исключает массивы и null из объектов с именованными полями. */
   private static isDetailsRecord(value: unknown): value is DetailsRecord {
     return typeof value === 'object'
       && value !== null
       && !Array.isArray(value);
   }
 
+  /** Проверяет принадлежность метки или кода самому объекту. */
   private static ownsProperty(value: object, key: PropertyKey): boolean {
     return Object.hasOwn(value, key);
   }
 }
 
-/**
- * Checks whether an unknown value is any compatible `IcoreError`, including
- * errors created by another physical copy in the same JavaScript realm.
- */
+/** Распознаёт совместимые ошибки, в том числе из другой копии пакета в той же среде JavaScript. */
 export function isIcoreError(error: unknown): error is AnyIcoreError;
-/** Checks and narrows an unknown value to one exact `IcoreError` code. */
+/** Проверяет указанный код и уточняет тип связанных с ним данных. */
 export function isIcoreError<TCode extends IcoreErrorCode>(
   error: unknown,
   code: TCode
 ): error is IcoreError<TCode>;
+/** Без ограничения по коду сохраняет все варианты объединения ошибок. */
 export function isIcoreError(error: unknown, code?: IcoreErrorCode): error is AnyIcoreError {
   return code === undefined
     ? IcoreError.is(error)
     : IcoreError.is(error, code);
 }
 
+/** Для числовых и строковых списков выбора исключает остальные типы значений. */
 function isScalar(value: unknown): value is number | string {
   return typeof value === 'number' || typeof value === 'string';
 }
 
+/** Проверяет форму массива и каждый элемент перед сужением типа ошибки. */
 function isList(value: unknown, accepts: (item: unknown) => boolean): boolean {
   if (!Array.isArray(value)) {
     return false;
   }
 
-  // Array.every skips holes, which would leave an unsound element type.
+  // Array.every пропускает незаполненные элементы массива. Здесь нужно проверить каждый элемент.
   for (const item of value as unknown[]) {
     if (!accepts(item)) {
       return false;
@@ -302,11 +297,12 @@ function isList(value: unknown, accepts: (item: unknown) => boolean): boolean {
   return true;
 }
 
+/** Строковые поля протокола не допускают неявного преобразования. */
 function isString(value: unknown): value is string {
   return typeof value === 'string';
 }
 
-/** Validate the discriminated details contract at both construction and recognition. */
+/** Проверяет обязательные поля выбранного варианта при создании и распознавании ошибки. */
 function validDetails(code: IcoreErrorCode, input: unknown): boolean {
   if (typeof input !== 'object' || input === null || Array.isArray(input)) {
     return false;

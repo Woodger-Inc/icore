@@ -221,7 +221,7 @@ function assertBoundCommandInferenceContract(): void {
   ): CommandResult<typeof getAccounts> => concreteResult;
 
   acceptConcreteResult({
-    // @ts-expect-error The concrete handler result excludes other bound variants.
+    // @ts-expect-error Обработчик возвращает только один из разрешённых вариантов.
     type: 'empty'
   });
 
@@ -242,7 +242,7 @@ function assertBoundCommandConstraints(): void {
     };
   }>({ metadataRequired: true });
 
-  // @ts-expect-error This bound builder requires metadata.
+  // @ts-expect-error Этот конструктор требует указать метаданные.
   command.define({
     path: ['missing-metadata'],
     options: {},
@@ -256,7 +256,7 @@ function assertBoundCommandConstraints(): void {
     metadata: {
       description: 'Invalid result'
     },
-    // @ts-expect-error Command results must satisfy the bound result type.
+    // @ts-expect-error Тип результата ограничен при создании конструктора команд.
     handle() {
       return 42;
     }
@@ -1619,7 +1619,7 @@ describe('runPreparedCommand', () => {
       assert.strictEqual(result, 'account-id');
 
       function assertContextContract(selected: PreparedCommand<typeof account>): void {
-        // @ts-expect-error A narrowed account command cannot receive project context.
+        // @ts-expect-error Для команды счёта нельзя передать контекст проекта.
         void commands.run(selected, { projectId: 42 });
       }
 
@@ -2281,10 +2281,10 @@ describe('Commands', () => {
       runPreparedCommand(b.registry, prepared, undefined),
       /prepared by this registry/
     );
-    // @ts-expect-error Spread loses the registry-issued identity.
+    // @ts-expect-error При копировании теряется связь с реестром.
     await assert.rejects(a.run({ ...prepared }, undefined), /prepared by this registry/);
     await assert.rejects(
-      // @ts-expect-error Altering the options cannot produce a new prepared command.
+      // @ts-expect-error Замена опций не создаёт подготовленную команду.
       a.run({ ...prepared, options: { raw: false } }, undefined),
       /prepared by this registry/
     );
@@ -2372,19 +2372,19 @@ function assertStrictDeclarationTypes(): void {
     }
   };
 
-  // @ts-expect-error Raw objects cannot be registered through a bound facade.
+  // @ts-expect-error Реестр принимает только дескрипторы своего конструктора.
   builder.registry([raw]);
-  // @ts-expect-error A different definition cannot bypass the bound result and metadata.
+  // @ts-expect-error Чужая команда не гарантирует нужный тип результата и метаданных.
   builder.registry([other]);
-  // @ts-expect-error Direct execution is subject to the same constraints.
+  // @ts-expect-error Ограничения действуют и при прямом вызове.
   void builder.run(other, ['jobs'], undefined);
-  // @ts-expect-error Even an unbound registry requires defined commands.
+  // @ts-expect-error Даже общему реестру нужен дескриптор команды.
   createCommands([raw]);
-  // @ts-expect-error Replacing a path requires a new definition, not a descriptor copy.
+  // @ts-expect-error Новый путь требует нового объявления команды.
   createCommands([{ ...other, path: ['alias'] as const }]);
-  // @ts-expect-error A handler cannot invent a payload in the absence of prepare.
+  // @ts-expect-error Для типизированных данных обработчика нужен prepare.
   defineCommand(missing);
-  // @ts-expect-error Bound commands require the producer of their payload too.
+  // @ts-expect-error Команде с заданными типами тоже нужен prepare.
   builder.define(missing);
 
   builder.define({
@@ -2393,7 +2393,7 @@ function assertStrictDeclarationTypes(): void {
     metadata: { owner: 'jobs' },
     prepare: () => ({ count: 1 }),
     resolveMetadata(payload) {
-      // @ts-expect-error Metadata resolution can only use the actual payload.
+      // @ts-expect-error Метаданные можно вычислять только из результата prepare.
       void payload.other;
       return { owner: 'jobs' };
     },

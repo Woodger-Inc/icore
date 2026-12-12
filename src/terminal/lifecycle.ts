@@ -1,14 +1,21 @@
 /**
- * Run one prepared invocation. Applications register cleanup as each resource
- * becomes available, including during partially successful acquisition.
+ * Модуль управляет ресурсами одного подготовленного вызова. Он сохраняет их до завершения вывода и
+ * освобождает в обратном порядке, включая случай частичного создания контекста.
+ *
+ * Способ открытия ресурсов определяет приложение. Разбор команды и вывод диагностики остаются за
+ * пределами этого модуля.
  */
 
 import type { TerminalOutputAttempt } from './app';
 
 type Cleanup = () => void | Promise<void>;
 
+/** Область регистрации освобождаемых ресурсов одного вызова команды. */
 export type ResourceScope = {
-  /** Register cleanup during acquisition. The last registration runs first. */
+  /**
+   * Принимает функцию освобождения ресурса только во время создания контекста.
+   * Терминал вызывает функции в обратном порядке регистрации.
+   */
   defer(cleanup: Cleanup): void;
 };
 
@@ -17,6 +24,10 @@ type Failure = {
   error: unknown;
 };
 
+/**
+ * Создаёт контекст, выполняет команду и дожидается вывода. При нескольких сбоях возвращает
+ * AggregateError с первичной ошибкой в начале списка и сохраняет её фазу.
+ */
 export async function runWithResources<Context>(
   acquire: (scope: ResourceScope) => Context | Promise<Context>,
   execute: (context: Context) => Promise<unknown>,
@@ -26,6 +37,7 @@ export async function runWithResources<Context>(
   let phase: Failure['phase'] = 'acquire';
   let failure: Failure | undefined;
   const scope: ResourceScope = {
+    /** Отклоняет поздние регистрации, чтобы список не менялся при освобождении ресурсов. */
     defer(cleanup) {
       if (phase !== 'acquire') {
         throw new Error('Resource registration is closed');

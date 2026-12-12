@@ -1,10 +1,8 @@
 /**
- * The Node writer module exposes stdout and stderr text writer factories.
+ * Модуль подключает потоки Node.js к механизму записи текста.
  *
- * Allowed here:
- * - binding Node-compatible writable streams to text writers;
- *
- * This file must not contain rendering rules or command semantics.
+ * Выбор системного потока остаётся здесь, ожидание записи выполняет адаптер, а содержимое текста
+ * определяет приложение.
  */
 
 import {
@@ -13,16 +11,12 @@ import {
   type TextWriter
 } from './text-writer';
 
-/**
- * Creates a stdout writer from an already selected Node-compatible sink.
- */
+/** Создаёт адаптер для переданного канала или стандартного вывода процесса. */
 export function createStdoutWriter(stdout: BackpressureTextSink = process.stdout): TextWriter {
   return createBackpressureTextWriter(stdout);
 }
 
-/**
- * Creates a stderr writer from an already selected Node-compatible sink.
- */
+/** Создаёт адаптер для переданного канала или стандартного потока ошибок процесса. */
 export function createStderrWriter(stderr: BackpressureTextSink = process.stderr): TextWriter {
   return createBackpressureTextWriter(stderr);
 }

@@ -1,20 +1,15 @@
 /**
- * The text table renderer module converts text rows to aligned terminal text.
+ * Модуль вычисляет ширину столбцов и выравнивает подготовленные строки текстовой таблицы.
  *
- * Allowed here:
- * - computing column widths;
- * - rendering already prepared string cells;
- *
- * This file must not contain domain-specific scalar formatting.
+ * Выбор столбцов и прикладное форматирование значений выполняются до передачи строк в этот модуль.
  */
 
 import type { TextTableRow } from '../view';
 
 /**
- * Renders prepared text rows as an aligned table without changing cell values.
- *
- * Widths use JavaScript string length. ANSI sequences, emoji, combining
- * characters, tabs, and full-width Unicode are not display-width aware.
+ * Выравнивает ячейки по длине строк JavaScript. Ширина символов на экране может отличаться из-за
+ * управляющих последовательностей ANSI, эмодзи, комбинируемых символов, табуляции и полноширинных
+ * знаков.
  */
 export function renderTextTable(rows: readonly TextTableRow[]): string {
   if (rows.length === 0) {

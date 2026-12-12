@@ -1,25 +1,18 @@
 /**
- * The CSV renderer module converts generic CSV rows to terminal text.
+ * Модуль формирует CSV из подготовленных строк. Он разделяет ячейки запятыми и экранирует
+ * специальные символы.
  *
- * Allowed here:
- * - CSV row joining;
- * - CSV cell escaping for comma, quote, carriage return, and newline values;
- *
- * This file must not contain application report mapping.
+ * Состав столбцов и преобразование прикладных данных определяет вызывающий код.
  */
 
 import type { CsvCell, CsvRow } from '../view';
 
-/**
- * Renders one CSV row while escaping cells that require quoting.
- */
+/** Формирует одну строку CSV без завершающего перевода строки. */
 export function renderCsvRow(values: CsvRow): string {
   return values.map(renderCsvValue).join(',');
 }
 
-/**
- * Renders CSV rows with the trailing newline expected by terminal output.
- */
+/** Завершает непустой набор строк переводом строки. Для пустого набора возвращает пустой текст. */
 export function renderCsv(rows: readonly CsvRow[]): string {
   if (rows.length === 0) {
     return '';
@@ -28,6 +21,10 @@ export function renderCsv(rows: readonly CsvRow[]): string {
   return `${rows.map(renderCsvRow).join('\n')}\n`;
 }
 
+/**
+ * Заключает ячейку с запятой, кавычкой или переносом строки в кавычки и удваивает внутренние
+ * кавычки.
+ */
 function renderCsvValue(value: CsvCell): string {
   const text = String(value);
 
