@@ -228,15 +228,18 @@ export function commandHooks(command: DefinedCommand): Hooks {
 }
 
 /**
- * Проверяет копию пути. При разворачивании массива пропуски превращаются в явные значения
+ * Проверяет копию пути. При копировании через Array.from пропуски превращаются в явные значения
  * undefined, которые нельзя принять за сегменты пути.
  */
-function copyPath(path: CommandPath): CommandPath {
-  const words = [...path] as const;
+function copyPath(path: unknown): CommandPath {
+  if (!Array.isArray(path)) {
+    throw new TypeError('Expected an array of command words');
+  }
+
+  const words = Array.from<unknown>(path);
 
   if (
-    !Array.isArray(path)
-    || words.length === 0
+    words.length === 0
     || words.some((word) =>
       typeof word !== 'string' || !word || /\s/.test(word) || word.startsWith('-')
     )
@@ -244,7 +247,7 @@ function copyPath(path: CommandPath): CommandPath {
     throw new TypeError('Expected nonempty command words without whitespace or leading dashes');
   }
 
-  return Object.freeze(words);
+  return Object.freeze(words) as CommandPath;
 }
 
 /** Копирует и замораживает схему, каждую опцию и список допустимых значений. */
@@ -277,6 +280,10 @@ export function defineCommand<
 
   if (typeof handle !== 'function') {
     throw new TypeError('Expected a command handler');
+  }
+
+  if (aliases !== undefined && !Array.isArray(aliases)) {
+    throw new TypeError('Expected an array of command aliases');
   }
 
   const descriptor = Object.freeze({

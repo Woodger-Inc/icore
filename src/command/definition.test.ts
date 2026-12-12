@@ -11,6 +11,30 @@ describe('defineCommand', () => {
     );
   });
 
+  test('rejects non-array paths, non-array alias lists and holes in alias lists', () => {
+    const command = { path: ['jobs'] as const, options: {}, handle() {} };
+
+    for (const value of [false, 42, '', null, {}, { 0: ['ls'], length: 1 }]) {
+      assert.throws(
+        () => Reflect.apply(defineCommand, undefined, [{ ...command, aliases: value }]),
+        /Expected an array of command aliases/
+      );
+      assert.throws(
+        () => Reflect.apply(defineCommand, undefined, [{ ...command, path: value }]),
+        /Expected an array of command words/
+      );
+    }
+
+    const aliases: ['ls'][] = [];
+
+    aliases.length = 1;
+
+    assert.throws(
+      () => defineCommand({ ...command, aliases }),
+      /Expected an array of command words/
+    );
+  });
+
   test('rejects empty paths and invalid command words in paths and aliases', () => {
     for (const path of [[], [''], ['jobs', 'a b'], ['-x'], ['jobs', 2]]) {
       const command = { path: ['jobs'], options: {}, handle() {} };
