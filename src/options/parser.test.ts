@@ -197,6 +197,42 @@ describe('parseOptions', () => {
     }
   });
 
+  test('accepts the inclusive upper bound and reports larger arguments', () => {
+    const schema = { count: { type: 'number', max: 10 } } as const;
+
+    assert.equal(parseOptions(schema, { count: '10' }).count, 10);
+    assert.throws(() => parseOptions(schema, { count: '11' }), (error) => {
+      assert.ok(IcoreError.is(error, 'INVALID_OPTION_TYPE'));
+      assert.deepEqual(error.details, {
+        argument: '--count',
+        option: 'count',
+        expected: 'maximum',
+        max: 10,
+        value: 11
+      });
+
+      return true;
+    });
+  });
+
+  test('treats a default above the maximum as a definition error', () => {
+    const schema = { count: { type: 'number', max: 10, default: 11 } } as const;
+
+    assert.throws(() => parseOptions(schema, {}), (error) => {
+      assert.ok(IcoreError.is(error, 'INVALID_OPTION_DEFAULT'));
+      assert.equal(error.category, 'definition');
+      assert.deepEqual(error.details, {
+        argument: '--count',
+        option: 'count',
+        expected: 'maximum',
+        max: 10,
+        value: 11
+      });
+
+      return true;
+    });
+  });
+
   test('rejects non-integer numbers', () => {
     assert.throws(
       () => parseOptions({

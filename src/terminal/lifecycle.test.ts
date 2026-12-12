@@ -13,7 +13,7 @@ import {
   type ResourceScope
 } from '../index';
 
-describe('managed terminal lifecycle', () => {
+describe('createTerminalApp', () => {
   test('checks resolved metadata from untyped callers before opening resources', async () => {
     const builder = createCommand.withTypes<{
       context: undefined;

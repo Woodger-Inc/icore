@@ -19,6 +19,22 @@ function createEventedBackpressureSink() {
 }
 
 describe('createBackpressureTextWriter', () => {
+  test('propagates synchronous Node write failures and releases all listeners', async () => {
+    const failure = new Error('write failed');
+    const sink = new Writable({
+      write() {
+        throw failure;
+      }
+    });
+    const writer = createBackpressureTextWriter(sink);
+
+    await assert.rejects(Promise.resolve(writer.write('text')), (error) => error === failure);
+
+    for (const event of ['error', 'close', 'drain', 'finish']) {
+      assert.equal(sink.listenerCount(event), 0);
+    }
+  });
+
   test('waits for the write callback even when Node accepts the chunk', async () => {
     let acknowledge: (() => void) | undefined;
     const sink = new Writable({

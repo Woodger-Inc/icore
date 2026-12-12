@@ -49,7 +49,38 @@ function setup() {
   return { app, events };
 }
 
-describe('terminal shortcuts', () => {
+describe('createTerminalApp', () => {
+  test('reports non-text shortcut results before writing to stdout', async () => {
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const app = createTerminalApp({
+      commands: createCommands([]),
+      shortcuts: {
+        // @ts-expect-error В JavaScript результат обработчика может иметь произвольный тип.
+        version: () => 42
+      },
+      output: createOutput({
+        stdout: { write: (text) => stdout.push(text) },
+        stderr: { write: (text) => stderr.push(text) }
+      }),
+      errorPolicy: {
+        renderError(error, context) {
+          assert.ok(error instanceof TypeError);
+          assert.ok('shortcut' in context);
+          assert.equal(context.shortcut, 'version');
+
+          return context.phase;
+        }
+      }
+    });
+
+    const code = await app.run(['--version']);
+
+    assert.equal(code, 1);
+    assert.deepEqual(stdout, []);
+    assert.deepEqual(stderr, ['render']);
+  });
+
   test('dispatches help for roots, groups, commands and aliases without resources', async () => {
     const { app, events } = setup();
 

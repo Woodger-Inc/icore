@@ -18,34 +18,23 @@ class ForeignBrandedCliUsageError extends Error {
   }
 }
 
-class ForeignBrandedIcoreError extends Error {
-  readonly code = 'UNKNOWN_COMMAND';
-  readonly category = 'usage';
-  readonly details = {
-    reason: 'unresolved',
-    command: 'missing',
-    positionals: ['missing']
-  };
+// Экземпляр из другой копии пакета имеет общую метку, но другой прототип.
+function createForeignIcoreError(): Error {
+  const error = Object.assign(new Error('Unknown command: missing'), {
+    name: 'IcoreError',
+    code: 'UNKNOWN_COMMAND',
+    category: 'usage',
+    details: { reason: 'unresolved', command: 'missing', positionals: ['missing'] }
+  });
 
-  constructor() {
-    super('Unknown command: missing');
-
-    this.name = 'IcoreError';
-    Object.defineProperty(
-      this,
-      Symbol.for('icore.error.IcoreError.v1'),
-      {
-        value: true
-      }
-    );
-  }
+  return Object.defineProperty(error, Symbol.for('icore.error.IcoreError.v1'), { value: true });
 }
 
 describe('CliUsageError', () => {
   describe('.isUsageError', () => {
     test('recognizes application and icore usage errors', () => {
       const applicationError: unknown = new ForeignBrandedCliUsageError('Invalid date range');
-      const icoreError: unknown = new ForeignBrandedIcoreError();
+      const icoreError: unknown = createForeignIcoreError();
 
       assert.ok(CliUsageError.isUsageError(applicationError));
       assert.equal(applicationError.message, 'Invalid date range');
@@ -73,7 +62,7 @@ describe('isUsageError', () => {
   });
 
   test('recognizes branded icore errors from other copies', () => {
-    const brandedError = new ForeignBrandedIcoreError();
+    const brandedError = createForeignIcoreError();
 
     assert.equal(brandedError instanceof IcoreError, false);
     assert.equal(isUsageError(brandedError), true);

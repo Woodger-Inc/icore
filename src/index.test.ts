@@ -38,7 +38,7 @@ export const application = createTerminalApp({
   createContext: (prepared) => ({ id: prepared.metadata.resources.join() })
 });
 
-describe('package contracts', () => {
+describe('createCommand', () => {
   test('keeps inferred command, metadata and payload types across exports', async () => {
     const prepared = await prepare(['ls']);
     const limit: number = prepared.payload.limit;

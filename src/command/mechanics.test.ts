@@ -365,7 +365,7 @@ describe('createCommands', () => {
   });
 });
 
-describe('command registry', () => {
+describe('defineCommandRegistry', () => {
   test('defines command names and checks registered names', () => {
     const command = defineCommand({
       path: ['users', 'get-accounts'],
@@ -515,7 +515,9 @@ describe('command registry', () => {
       }
     );
   });
+});
 
+describe('resolveCommand', () => {
   test('resolves the most specific matching command from positionals', () => {
     const specificCommand = defineCommand({
       path: ['users', 'get-accounts'],
@@ -628,7 +630,9 @@ describe('command registry', () => {
     ]);
     assert.deepStrictEqual(resolved.positionals, ['extra']);
   });
+});
 
+describe('resolveCommandFromArgs', () => {
   test('resolves commands from raw args using command option schemas', () => {
     const command = defineCommand({
       path: ['users', 'get-accounts'],
@@ -785,7 +789,9 @@ describe('command registry', () => {
       );
     }
   });
+});
 
+describe('runCommandFromRegistry', () => {
   test('runs resolved command from registry', async () => {
     const commandRegistry = defineCommandRegistry([
       defineCommand({
@@ -850,43 +856,9 @@ describe('command registry', () => {
       /Unknown command: unknown/
     );
   });
-
-  test('throws machine-readable unknown command errors', async () => {
-    const commandRegistry = defineCommandRegistry([
-      defineCommand({
-        path: ['users'],
-        options: {},
-        handle() {
-          return 'users';
-        }
-      })
-    ] as const);
-    const assertUnknownCommandError = (error: unknown): boolean => {
-      assert.ok(error instanceof IcoreError);
-      assert.strictEqual(error.code, 'UNKNOWN_COMMAND');
-      assert.strictEqual(error.message, 'Unknown command: unknown');
-      assert.deepStrictEqual(error.details, {
-        reason: 'unresolved',
-        command: 'unknown',
-        positionals: ['unknown']
-      });
-
-      return true;
-    };
-
-    assert.throws(
-      () => resolveCommand(commandRegistry, ['unknown']),
-      assertUnknownCommandError
-    );
-
-    await assert.rejects(
-      () => prepareCommandFromArgs(commandRegistry, ['unknown']),
-      assertUnknownCommandError
-    );
-  });
 });
 
-describe('two-phase command execution', () => {
+describe('prepareCommandFromArgs', () => {
   test('prepares dash-prefixed values independently of other command schemas', async () => {
     const other = defineCommand({
       path: ['other'],
@@ -1502,7 +1474,9 @@ describe('two-phase command execution', () => {
     assert.strictEqual(payload.accountId, 'account-id');
     assert.strictEqual(result, 'account:account-id');
   });
+});
 
+describe('runPreparedCommand', () => {
   test('runs prepared commands with parsed input and command context', async () => {
     const options = {
       name: {
@@ -1658,7 +1632,44 @@ describe('two-phase command execution', () => {
     }
   );
 
-  test('runCommand calls prepare hooks before handlers', async () => {
+});
+
+describe('mechanics', () => {
+  test('throws machine-readable unknown command errors', async () => {
+    const commandRegistry = defineCommandRegistry([
+      defineCommand({
+        path: ['users'],
+        options: {},
+        handle() {
+          return 'users';
+        }
+      })
+    ] as const);
+    const assertUnknownCommandError = (error: unknown): boolean => {
+      assert.ok(error instanceof IcoreError);
+      assert.strictEqual(error.code, 'UNKNOWN_COMMAND');
+      assert.strictEqual(error.message, 'Unknown command: unknown');
+      assert.deepStrictEqual(error.details, {
+        reason: 'unresolved',
+        command: 'unknown',
+        positionals: ['unknown']
+      });
+
+      return true;
+    };
+
+    assert.throws(
+      () => resolveCommand(commandRegistry, ['unknown']),
+      assertUnknownCommandError
+    );
+
+    await assert.rejects(
+      () => prepareCommandFromArgs(commandRegistry, ['unknown']),
+      assertUnknownCommandError
+    );
+  });
+
+  test('calls prepare hooks before handlers in direct execution', async () => {
     const calls: string[] = [];
     const command = defineCommand({
       path: ['users'],
@@ -1687,7 +1698,7 @@ describe('two-phase command execution', () => {
     ]);
   });
 
-  test('runCommand and runCommandFromRegistry pass prepare payload to handlers', async () => {
+  test('passes the same payload through direct and registry execution', async () => {
     const command = defineCommand({
       path: ['users'],
       options: {},
@@ -1714,7 +1725,7 @@ describe('two-phase command execution', () => {
     );
   });
 
-  test('runCommandFromRegistry calls prepare hooks before handlers', async () => {
+  test('calls prepare hooks before handlers in registry execution', async () => {
     const calls: string[] = [];
     const commandRegistry = defineCommandRegistry([
       defineCommand({
@@ -1745,7 +1756,7 @@ describe('two-phase command execution', () => {
     ]);
   });
 
-  test('runCommandFromRegistry rejects options before the path', async () => {
+  test('rejects options before the path in registry execution', async () => {
     let handled = false;
     const commandRegistry = defineCommandRegistry([
       defineCommand({
@@ -2215,7 +2226,7 @@ describe('runCommand', () => {
   });
 });
 
-describe('command ownership', () => {
+describe('Commands', () => {
   test('never executes a parent when the selected child has a parsing error', async () => {
     const calls: string[] = [];
     const parent = defineCommand({

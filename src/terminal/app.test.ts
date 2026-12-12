@@ -463,7 +463,7 @@ describe('createTerminalApp', () => {
     });
 
     test(
-      'captures format resolution failures and preserves legacy rejection identity',
+      'captures format resolution failures and rejects with the original error',
       async () => {
         const memory = createMemoryOutput();
         const failure = new Error('format failed');
@@ -534,7 +534,7 @@ describe('createTerminalApp', () => {
       }
     });
 
-    test('captures rejected writes and preserves legacy rejection identity', async () => {
+    test('captures rejected writes and rejects with the original error', async () => {
       const memory = createMemoryOutput();
       const failure = new Error('write failed');
       const app = createTerminalApp({
