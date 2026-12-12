@@ -506,7 +506,7 @@ describe('defineCommandRegistry', () => {
       (error) => {
         assert.ok(error instanceof IcoreError);
         assert.strictEqual(error.code, 'DUPLICATE_COMMAND');
-        assert.strictEqual(error.message, "Unexpected duplicate command 'users get-accounts'");
+        assert.strictEqual(error.message, 'Unexpected duplicate command \'users get-accounts\'');
         assert.deepStrictEqual(error.details, {
           command: 'users get-accounts'
         });
@@ -911,7 +911,7 @@ describe('prepareCommandFromArgs', () => {
       (error) => {
         assert.ok(error instanceof IcoreError);
         assert.strictEqual(error.code, 'DUPLICATE_ARGUMENT');
-        assert.strictEqual(error.message, "Unexpected duplicate argument '--verbose'");
+        assert.strictEqual(error.message, 'Unexpected duplicate argument \'--verbose\'');
 
         return true;
       }
@@ -1033,7 +1033,7 @@ describe('prepareCommandFromArgs', () => {
       (error) => {
         assert.ok(error instanceof IcoreError);
         assert.strictEqual(error.code, 'UNEXPECTED_ARGUMENT');
-        assert.strictEqual(error.message, "Unexpected argument '-x'");
+        assert.strictEqual(error.message, 'Unexpected argument \'-x\'');
         assert.deepStrictEqual(error.details, {
           reason: 'option-before-command',
           argument: '-x'
@@ -1070,7 +1070,7 @@ describe('prepareCommandFromArgs', () => {
       (error) => {
         assert.ok(error instanceof IcoreError);
         assert.strictEqual(error.code, 'UNEXPECTED_ARGUMENT');
-        assert.strictEqual(error.message, "Unexpected argument '--format'");
+        assert.strictEqual(error.message, 'Unexpected argument \'--format\'');
         assert.deepStrictEqual(error.details, {
           reason: 'option-before-command',
           argument: '--format'
@@ -1315,7 +1315,7 @@ describe('prepareCommandFromArgs', () => {
         assert.strictEqual(error.code, 'UNEXPECTED_POSITIONAL');
         assert.strictEqual(
           error.message,
-          "Unexpected positional argument for 'users get-accounts': extra"
+          'Unexpected positional argument for \'users get-accounts\': extra'
         );
         assert.deepStrictEqual(error.details, {
           command: 'account list',
@@ -1444,9 +1444,7 @@ describe('prepareCommandFromArgs', () => {
           projectId: 'project-id'
         };
       },
-      handle({ payload }: {
-        payload: { projectId: string };
-      }) {
+      handle({ payload }: { payload: { projectId: string } }) {
         return payload.projectId;
       }
     });
@@ -1559,18 +1557,14 @@ describe('runPreparedCommand', () => {
     const accountCommand = defineCommand({
       path: ['accounts'],
       options: {},
-      handle({ context }: {
-        context: { accountId: string };
-      }) {
+      handle({ context }: { context: { accountId: string } }) {
         return `account:${context.accountId}`;
       }
     });
     const projectCommand = defineCommand({
       path: ['projects'],
       options: {},
-      handle({ context }: {
-        context: { projectId: string };
-      }) {
+      handle({ context }: { context: { projectId: string } }) {
         return `project:${context.projectId}`;
       }
     });
@@ -1590,7 +1584,8 @@ describe('runPreparedCommand', () => {
         }),
         'account:account-id'
       );
-    } else {
+    }
+    else {
       assert.fail('Expected accounts command');
     }
   });
@@ -1677,9 +1672,7 @@ describe('mechanics', () => {
       prepare() {
         calls.push('prepare');
       },
-      handle({ context }: {
-        context: { accountId: string };
-      }) {
+      handle({ context }: { context: { accountId: string } }) {
         calls.push('handle');
 
         return context.accountId;
@@ -1734,9 +1727,7 @@ describe('mechanics', () => {
         prepare() {
           calls.push('prepare');
         },
-        handle({ context }: {
-          context: { accountId: string };
-        }) {
+        handle({ context }: { context: { accountId: string } }) {
           calls.push('handle');
 
           return context.accountId;
@@ -1876,7 +1867,7 @@ describe('runCommand', () => {
       (error) => {
         assert.ok(error instanceof IcoreError);
         assert.strictEqual(error.code, 'UNKNOWN_COMMAND');
-        assert.strictEqual(error.message, "Expected command 'users get-accounts'");
+        assert.strictEqual(error.message, 'Expected command \'users get-accounts\'');
         assert.deepStrictEqual(error.details, {
           reason: 'path-mismatch',
           command: 'users get-accounts',
@@ -1978,7 +1969,7 @@ describe('runCommand', () => {
       (error) => {
         assert.ok(error instanceof IcoreError);
         assert.strictEqual(error.code, 'UNEXPECTED_ARGUMENT');
-        assert.strictEqual(error.message, "Unexpected argument '--format'");
+        assert.strictEqual(error.message, 'Unexpected argument \'--format\'');
         assert.deepStrictEqual(error.details, {
           reason: 'option-before-command',
           argument: '--format'
@@ -2212,7 +2203,7 @@ describe('runCommand', () => {
         assert.strictEqual(error.code, 'UNEXPECTED_POSITIONAL');
         assert.strictEqual(
           error.message,
-          "Unexpected positional argument for 'users get-accounts': extra"
+          'Unexpected positional argument for \'users get-accounts\': extra'
         );
         assert.deepStrictEqual(error.details, {
           command: 'users get-accounts',

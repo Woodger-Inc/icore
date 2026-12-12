@@ -37,10 +37,7 @@ const optionValueSeparator = '=';
 /**
  * Parses raw CLI arguments into positionals and raw long-option values.
  */
-export function parseArgv(
-  args: readonly string[],
-  schema?: OptionsSchema
-): ParsedArgv {
+export function parseArgv(args: readonly string[], schema?: OptionsSchema): ParsedArgv {
   const positionals: string[] = [];
   const options = Object.create(null) as Record<string, RawOptionValue>;
   const aliases = buildShortAliasMap(schema);
@@ -188,9 +185,7 @@ function getOwnOptionDefinition(
   return schema[name];
 }
 
-function buildShortAliasMap(
-  schema: OptionsSchema | undefined
-): Map<string, ShortAliasDefinition> {
+function buildShortAliasMap(schema: OptionsSchema | undefined): Map<string, ShortAliasDefinition> {
   const aliases = new Map<string, ShortAliasDefinition>();
 
   if (schema === undefined) {
@@ -233,9 +228,7 @@ function isShortOptionToken(arg: string): boolean {
     && !arg.startsWith(longOptionPrefix);
 }
 
-function createDuplicateArgumentError(
-  name: string
-): IcoreError<'DUPLICATE_ARGUMENT'> {
+function createDuplicateArgumentError(name: string): IcoreError<'DUPLICATE_ARGUMENT'> {
   return new IcoreError(
     'DUPLICATE_ARGUMENT',
     `Unexpected duplicate argument '--${name}'`,
@@ -246,9 +239,7 @@ function createDuplicateArgumentError(
   );
 }
 
-function createUnexpectedArgumentError(
-  argument: string
-): IcoreError<'UNEXPECTED_ARGUMENT'> {
+function createUnexpectedArgumentError(argument: string): IcoreError<'UNEXPECTED_ARGUMENT'> {
   return new IcoreError(
     'UNEXPECTED_ARGUMENT',
     `Unexpected argument '${argument}'`,

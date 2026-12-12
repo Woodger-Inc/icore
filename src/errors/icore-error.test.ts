@@ -3,11 +3,7 @@ import { describe, test } from 'node:test';
 import { IcoreError, isIcoreError, type IcoreErrorDetails } from './icore-error';
 
 class ForeignBrandedIcoreError extends Error {
-  constructor(
-    readonly code: unknown,
-    readonly category: unknown,
-    readonly details: unknown
-  ) {
+  constructor(readonly code: unknown, readonly category: unknown, readonly details: unknown) {
     super('Foreign icore error');
 
     this.name = 'IcoreError';
@@ -198,7 +194,7 @@ describe('isIcoreError', () => {
   test('preserves code and details correlation for any error', () => {
     const error: unknown = new IcoreError(
       'UNEXPECTED_ARGUMENT',
-      "Unexpected argument '--unknown'",
+      'Unexpected argument \'--unknown\'',
       {
         reason: 'unknown-option',
         argument: '--unknown',

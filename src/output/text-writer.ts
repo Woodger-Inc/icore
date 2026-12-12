@@ -36,14 +36,8 @@ type DrainableBackpressureTextSink = BackpressureTextSink & {
 type EventedBackpressureTextSink = BackpressureTextSink & {
   readonly destroyed?: boolean;
   readonly writableEnded?: boolean;
-  once(
-    event: TextSinkLifecycleEvent,
-    listener: TextSinkLifecycleListener
-  ): unknown;
-  off(
-    event: TextSinkLifecycleEvent,
-    listener: TextSinkLifecycleListener
-  ): unknown;
+  once(event: TextSinkLifecycleEvent, listener: TextSinkLifecycleListener): unknown;
+  off(event: TextSinkLifecycleEvent, listener: TextSinkLifecycleListener): unknown;
 };
 
 /**
@@ -56,9 +50,7 @@ type EventedBackpressureTextSink = BackpressureTextSink & {
  * compatible sinks reject when they emit `error` or `close` before draining.
  * Node-style sinks that are already destroyed or ended reject before writing.
  */
-export function createBackpressureTextWriter(
-  sink: BackpressureTextSink
-): TextWriter {
+export function createBackpressureTextWriter(sink: BackpressureTextSink): TextWriter {
   return {
     async write(chunk: string): Promise<void> {
       if (sink instanceof Writable) {
@@ -145,7 +137,8 @@ function writeNodeStream(sink: Writable, chunk: string): Promise<void> {
       // end() suppresses drain even after a successful final write.
       if (acknowledged) {
         drain();
-      } else {
+      }
+      else {
         close();
       }
     }
@@ -187,9 +180,7 @@ function isPromiseLike(value: unknown): value is PromiseLike<unknown> {
   );
 }
 
-function waitForDrain(
-  sink: DrainableBackpressureTextSink
-): Promise<void> {
+function waitForDrain(sink: DrainableBackpressureTextSink): Promise<void> {
   return new Promise((resolve) => {
     sink.once('drain', resolve);
   });
@@ -201,9 +192,7 @@ function isDrainableBackpressureTextSink(
   return typeof sink.once === 'function';
 }
 
-function waitForEventedDrain(
-  sink: EventedBackpressureTextSink
-): Promise<void> {
+function waitForEventedDrain(sink: EventedBackpressureTextSink): Promise<void> {
   return new Promise((resolve, reject) => {
     let settled = false;
 

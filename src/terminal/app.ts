@@ -23,7 +23,10 @@ import {
 import { CliUsageError } from '../errors/cli-usage-error';
 import { runWithResources, type ResourceScope } from './lifecycle';
 import {
-  selectShortcut, shortcutOptions, type Shortcut, type TerminalShortcuts
+  selectShortcut,
+  shortcutOptions,
+  type Shortcut,
+  type TerminalShortcuts
 } from './shortcuts';
 import type { OptionsSchema } from '../options/schema';
 import {
@@ -101,18 +104,14 @@ export type TerminalErrorContext<TPrepared> =
 
 /** Caller-owned terminal error rendering and process exit-code policy. */
 export type TerminalErrorPolicy<TPrepared> = {
-  renderError?(
-    error: unknown,
-    context: TerminalErrorContext<TPrepared>
-  ): string;
-  resolveExitCode?(
-    error: unknown,
-    context: TerminalErrorContext<TPrepared>
-  ): number;
+  renderError?(error: unknown, context: TerminalErrorContext<TPrepared>): string;
+  resolveExitCode?(error: unknown, context: TerminalErrorContext<TPrepared>): number;
 };
 
 type TerminalCommandDefinition = DefinedCommand<
-  OptionsSchema, unknown, TerminalCommandOutput | void | Promise<TerminalCommandOutput | void>
+  OptionsSchema,
+  unknown,
+  TerminalCommandOutput | void | Promise<TerminalCommandOutput | void>
 >;
 
 type ContextFactory<T extends readonly TerminalCommandDefinition[]> = (
@@ -150,9 +149,7 @@ export type TerminalAppOptions<
   /** Custom terminal error rendering and exit-code policy. */
   errorPolicy?: TerminalErrorPolicy<TerminalErrorPreparedCommand<TCommands>>;
   /** Resolves output format. */
-  resolveFormat?(
-    prepared: PreparedCommand<TCommands[number]>
-  ): PresentationFormat | undefined;
+  resolveFormat?(prepared: PreparedCommand<TCommands[number]>): PresentationFormat | undefined;
 };
 
 /**
@@ -215,9 +212,7 @@ const errorExitCode = 1;
 /**
  * Checks the terminal output shape; stream chunks are validated during writing.
  */
-export function isTerminalCommandOutput(
-  value: unknown
-): value is TerminalCommandOutput {
+export function isTerminalCommandOutput(value: unknown): value is TerminalCommandOutput {
   return value === undefined
     || typeof value === 'string'
     || isAsyncIterable(value)
@@ -305,10 +300,7 @@ export function createTerminalApp<
     }
   }
 
-  async function runPrepared(
-    prepared: TPrepared,
-    args?: readonly string[]
-  ): Promise<number> {
+  async function runPrepared(prepared: TPrepared, args?: readonly string[]): Promise<number> {
     // A foreign or copied command must never reach the context factory.
     assertPreparedCommand(commands.registry, prepared);
 
@@ -414,10 +406,7 @@ function renderTerminalOutput(
 }
 
 /** Writes already rendered terminal text while preserving stream backpressure. */
-async function writeTerminalOutput(
-  result: RenderedTerminalOutput,
-  output: Output
-): Promise<void> {
+async function writeTerminalOutput(result: RenderedTerminalOutput, output: Output): Promise<void> {
   if (result === undefined) {
     return;
   }

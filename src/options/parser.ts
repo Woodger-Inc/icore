@@ -153,10 +153,7 @@ function parseOptionValue(
   return parseNumberOption(name, definition, value);
 }
 
-function parseDefaultOptionValue(
-  name: string,
-  definition: OptionDefinition
-): unknown {
+function parseDefaultOptionValue(name: string, definition: OptionDefinition): unknown {
   const value = definition.default;
 
   if (definition.type === 'string') {
@@ -186,11 +183,7 @@ function parseDefaultOptionValue(
   return value;
 }
 
-function parseStringOption(
-  name: string,
-  definition: StringOption,
-  value: RawOptionValue
-): string {
+function parseStringOption(name: string, definition: StringOption, value: RawOptionValue): string {
   if (typeof value !== 'string' || value.trim() === '') {
     throw createExpectedOptionTypeError(name, 'string', value);
   }
@@ -224,11 +217,7 @@ function parseBooleanOption(
   throw createExpectedOptionTypeError(name, 'boolean flag', value);
 }
 
-function parseNumberOption(
-  name: string,
-  definition: NumberOption,
-  value: RawOptionValue
-): number {
+function parseNumberOption(name: string, definition: NumberOption, value: RawOptionValue): number {
   if (typeof value !== 'string' || value.trim() === '') {
     throw createExpectedOptionTypeError(name, 'number', value);
   }
@@ -365,9 +354,7 @@ function assertChoice<TValue extends string | number>(
   throw createInvalidOptionChoiceError(name, choices, value, message);
 }
 
-function createUnexpectedArgumentError(
-  name: string
-): IcoreError<'UNEXPECTED_ARGUMENT'> {
+function createUnexpectedArgumentError(name: string): IcoreError<'UNEXPECTED_ARGUMENT'> {
   return new IcoreError(
     'UNEXPECTED_ARGUMENT',
     `Unexpected argument '--${name}'`,

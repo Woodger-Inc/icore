@@ -582,10 +582,7 @@ function formatCommandPositionals(positionals: readonly string[]): string {
   return positionals.length === 0 ? '<empty>' : positionals.join(' ');
 }
 
-function commandPathMatchesArgs(
-  path: readonly string[],
-  args: readonly string[]
-): boolean {
+function commandPathMatchesArgs(path: readonly string[], args: readonly string[]): boolean {
   for (let index = 0; index < path.length; index += 1) {
     if (args[index] !== path[index]) {
       return false;
@@ -631,9 +628,7 @@ function createCommandPathMismatchError(
   );
 }
 
-function createUnknownCommandError(
-  positionals: readonly string[]
-): IcoreError<'UNKNOWN_COMMAND'> {
+function createUnknownCommandError(positionals: readonly string[]): IcoreError<'UNKNOWN_COMMAND'> {
   const command = formatCommandPositionals(positionals);
 
   return new IcoreError(
@@ -647,9 +642,7 @@ function createUnknownCommandError(
   );
 }
 
-function createUnexpectedArgumentError(
-  argument: string
-): IcoreError<'UNEXPECTED_ARGUMENT'> {
+function createUnexpectedArgumentError(argument: string): IcoreError<'UNEXPECTED_ARGUMENT'> {
   return new IcoreError(
     'UNEXPECTED_ARGUMENT',
     `Unexpected argument '${argument}'`,
@@ -660,9 +653,7 @@ function createUnexpectedArgumentError(
   );
 }
 
-function createDuplicateCommandError(
-  command: string
-): IcoreError<'DUPLICATE_COMMAND'> {
+function createDuplicateCommandError(command: string): IcoreError<'DUPLICATE_COMMAND'> {
   return new IcoreError(
     'DUPLICATE_COMMAND',
     `Unexpected duplicate command '${command}'`,

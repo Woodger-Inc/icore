@@ -248,11 +248,7 @@ describe('createTerminalApp', () => {
           ['users', 'current']
         ],
         options: presentationFormatOptions,
-        handle({ context }: {
-          context: {
-            currentUser: string;
-          };
-        }) {
+        handle({ context }: { context: { currentUser: string } }) {
           return presentation.record({
             user: context.currentUser
           });

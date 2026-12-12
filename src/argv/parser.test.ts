@@ -72,7 +72,7 @@ describe('parseArgv', () => {
       (error) => {
         assert.ok(error instanceof IcoreError);
         assert.strictEqual(error.code, 'DUPLICATE_ARGUMENT');
-        assert.strictEqual(error.message, "Unexpected duplicate argument '--format'");
+        assert.strictEqual(error.message, 'Unexpected duplicate argument \'--format\'');
         assert.deepStrictEqual(error.details, {
           argument: '--format',
           option: 'format'
@@ -89,7 +89,7 @@ describe('parseArgv', () => {
       (error) => {
         assert.ok(error instanceof IcoreError);
         assert.strictEqual(error.code, 'UNEXPECTED_ARGUMENT');
-        assert.strictEqual(error.message, "Unexpected argument '--=value'");
+        assert.strictEqual(error.message, 'Unexpected argument \'--=value\'');
         assert.deepStrictEqual(error.details, {
           reason: 'malformed-option',
           argument: '--=value'
@@ -301,7 +301,10 @@ describe('parseArgv', () => {
       (error) => {
         assert.ok(error instanceof IcoreError);
         assert.strictEqual(error.code, 'INVALID_OPTION_ALIAS');
-        assert.strictEqual(error.message, "Expected alias for '--verbose' as single ASCII letter");
+        assert.strictEqual(
+          error.message,
+          'Expected alias for \'--verbose\' as single ASCII letter'
+        );
         assert.deepStrictEqual(error.details, {
           argument: '--verbose',
           option: 'verbose',
@@ -328,7 +331,7 @@ describe('parseArgv', () => {
       (error) => {
         assert.ok(error instanceof IcoreError);
         assert.strictEqual(error.code, 'DUPLICATE_ALIAS');
-        assert.strictEqual(error.message, "Unexpected duplicate alias '-v'");
+        assert.strictEqual(error.message, 'Unexpected duplicate alias \'-v\'');
         assert.deepStrictEqual(error.details, {
           alias: 'v',
           argument: '-v'

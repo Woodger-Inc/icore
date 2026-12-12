@@ -223,7 +223,8 @@ describe('createTerminalApp', () => {
 
             if (failing === 'cleanup') {
               assert.equal(error, cleanup);
-            } else {
+            }
+            else {
               assert.ok(error instanceof AggregateError);
               assert.deepEqual(error.errors, [primary, cleanup]);
               assert.equal(error.cause, primary);

@@ -161,7 +161,13 @@ export type BoundCommandDefinition<
   Payload,
   A extends readonly CommandPath[]
 > = DefinedCommand<
-  S, T['context'], R, P, T['metadata'], Payload, A,
+  S,
+  T['context'],
+  R,
+  P,
+  T['metadata'],
+  Payload,
+  A,
   T['metadataRequired'] extends true ? true : false
 > & Pick<BoundDefinition<T>, typeof boundTypes>;
 
@@ -173,7 +179,13 @@ export type BoundDefineCommand<T extends CommandTypeBindings> = <
   const A extends readonly CommandPath[] = readonly []
 >(
   definition: CommandDefinition<
-    S, T['context'], R, P, T['metadata'], Payload, A,
+    S,
+    T['context'],
+    R,
+    P,
+    T['metadata'],
+    Payload,
+    A,
     T['metadataRequired'] extends true ? true : false
   >
 ) => BoundCommandDefinition<T, S, R, P, NoInfer<Payload>, A>;

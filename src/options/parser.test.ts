@@ -54,7 +54,7 @@ describe('parseOptions', () => {
       (error) => {
         assert.ok(error instanceof IcoreError);
         assert.strictEqual(error.code, 'UNEXPECTED_ARGUMENT');
-        assert.strictEqual(error.message, "Unexpected argument '--unknown'");
+        assert.strictEqual(error.message, 'Unexpected argument \'--unknown\'');
         assert.deepStrictEqual(error.details, {
           reason: 'unknown-option',
           argument: '--unknown',
@@ -77,7 +77,7 @@ describe('parseOptions', () => {
       (error) => {
         assert.ok(error instanceof IcoreError);
         assert.strictEqual(error.code, 'EXPECTED_REQUIRED_ARGUMENT');
-        assert.strictEqual(error.message, "Expected required argument '--token'");
+        assert.strictEqual(error.message, 'Expected required argument \'--token\'');
         assert.deepStrictEqual(error.details, {
           reason: 'option',
           argument: '--token',
@@ -101,7 +101,7 @@ describe('parseOptions', () => {
       (error) => {
         assert.ok(error instanceof IcoreError);
         assert.strictEqual(error.code, 'INVALID_OPTION_TYPE');
-        assert.strictEqual(error.message, "Expected '--limit' as number");
+        assert.strictEqual(error.message, 'Expected \'--limit\' as number');
         assert.deepStrictEqual(error.details, {
           argument: '--limit',
           option: 'limit',
@@ -127,7 +127,7 @@ describe('parseOptions', () => {
       (error) => {
         assert.ok(error instanceof IcoreError);
         assert.strictEqual(error.code, 'INVALID_OPTION_CHOICE');
-        assert.strictEqual(error.message, "Expected '--format' as one of: json");
+        assert.strictEqual(error.message, 'Expected \'--format\' as one of: json');
         assert.deepStrictEqual(error.details, {
           argument: '--format',
           option: 'format',
@@ -300,7 +300,7 @@ describe('parseOptions', () => {
             default: ''
           }
         }, {}),
-        message: "Expected default for '--name' as string",
+        message: 'Expected default for \'--name\' as string',
         details: {
           argument: '--name',
           option: 'name',
@@ -316,7 +316,7 @@ describe('parseOptions', () => {
             default: 'xml'
           }
         } as const, {}),
-        message: "Expected '--format' as one of: json, table",
+        message: 'Expected \'--format\' as one of: json, table',
         details: {
           argument: '--format',
           option: 'format',

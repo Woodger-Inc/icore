@@ -1,7 +1,11 @@
 import { strict as assert } from 'node:assert';
 import { describe, test } from 'node:test';
 import {
-  createCommands, createOutput, createTerminalApp, defineCommand, IcoreError
+  createCommands,
+  createOutput,
+  createTerminalApp,
+  defineCommand,
+  IcoreError
 } from '../index';
 
 function setup() {

@@ -59,7 +59,7 @@ export function renderPresentationResult(
 
   return format === 'csv'
     ? renderCsv(recordsToCsvRows(result.value))
-  : renderTextTable(recordsToTextRows(result.value));
+    : renderTextTable(recordsToTextRows(result.value));
 }
 
 /**

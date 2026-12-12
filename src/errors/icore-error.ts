@@ -208,14 +208,8 @@ export class IcoreError<
 
   /** Recognizes compatible errors and optionally checks one exact error code. */
   static is(error: unknown): error is AnyIcoreError;
-  static is<TCode extends IcoreErrorCode>(
-    error: unknown,
-    code: TCode
-  ): error is IcoreError<TCode>;
-  static is(
-    error: unknown,
-    code?: IcoreErrorCode
-  ): error is AnyIcoreError {
+  static is<TCode extends IcoreErrorCode>(error: unknown, code: TCode): error is IcoreError<TCode>;
+  static is(error: unknown, code?: IcoreErrorCode): error is AnyIcoreError {
     try {
       if (!IcoreError.hasIcoreErrorIdentity(error)) {
         return false;
@@ -238,9 +232,7 @@ export class IcoreError<
     }
   }
 
-  private static hasIcoreErrorIdentity(
-    error: unknown
-  ): error is Error & DetailsRecord {
+  private static hasIcoreErrorIdentity(error: unknown): error is Error & DetailsRecord {
     if (!(error instanceof Error) || !IcoreError.isDetailsRecord(error)) {
       return false;
     }
@@ -285,10 +277,7 @@ export function isIcoreError<TCode extends IcoreErrorCode>(
   error: unknown,
   code: TCode
 ): error is IcoreError<TCode>;
-export function isIcoreError(
-  error: unknown,
-  code?: IcoreErrorCode
-): error is AnyIcoreError {
+export function isIcoreError(error: unknown, code?: IcoreErrorCode): error is AnyIcoreError {
   return code === undefined
     ? IcoreError.is(error)
     : IcoreError.is(error, code);

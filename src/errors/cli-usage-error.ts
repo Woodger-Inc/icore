@@ -35,9 +35,7 @@ export class CliUsageError extends Error {
   }
 
   /** Recognizes application validation failures and usage-category icore errors. */
-  static isUsageError(
-    error: unknown
-  ): error is CliUsageError | IcoreUsageError {
+  static isUsageError(error: unknown): error is CliUsageError | IcoreUsageError {
     return CliUsageError.isCliUsageError(error)
       || (isIcoreError(error) && error.category === 'usage');
   }
@@ -75,8 +73,6 @@ export class CliUsageError extends Error {
  * Recognizes compatible application and `icore` CLI usage errors, including
  * errors created by another physical copy in the same JavaScript realm.
  */
-export function isUsageError(
-  error: unknown
-): error is CliUsageError | IcoreUsageError {
+export function isUsageError(error: unknown): error is CliUsageError | IcoreUsageError {
   return CliUsageError.isUsageError(error);
 }

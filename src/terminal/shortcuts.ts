@@ -59,7 +59,7 @@ export function selectShortcut<C extends DefinedCommand>(
     return;
   }
   if (help && version) {
-    throw new CliUsageError("Choose either '--help' or '--version'");
+    throw new CliUsageError('Choose either \'--help\' or \'--version\'');
   }
 
   const target = invocation.resolved;
