@@ -1,4 +1,4 @@
-docs/examples/
+docs/
 src/
 package-lock.json
 tsconfig.json
