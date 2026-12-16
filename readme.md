@@ -1,9 +1,9 @@
 # icore
 
-[![npm version](https://img.shields.io/npm/v/icore.svg)](https://www.npmjs.com/package/icore)
-[![node](https://img.shields.io/node/v/icore.svg)](https://www.npmjs.com/package/icore)
-[![types](https://img.shields.io/npm/types/icore.svg)](https://www.npmjs.com/package/icore)
-[![license](https://img.shields.io/npm/l/icore.svg)](LICENSE)
+[![npm version](https://img.shields.io/npm/v/icore.svg?logo=npm&logoColor=white&color=CB3837)](https://www.npmjs.com/package/icore)
+[![Node.js version](https://img.shields.io/node/v/icore.svg?logo=nodedotjs&logoColor=white&color=339933)](https://www.npmjs.com/package/icore)
+[![TypeScript types](https://img.shields.io/npm/types/icore.svg?logo=typescript&logoColor=white&color=3178C6)](https://www.npmjs.com/package/icore)
+[![License](https://img.shields.io/npm/l/icore.svg?color=007EC6)](LICENSE)
 
 `icore` is a TypeScript library for building command-line interfaces in [Node.js®](https://nodejs.org/) applications.
 
