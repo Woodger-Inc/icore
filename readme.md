@@ -9,7 +9,7 @@
 
 The library selects the command, validates input, prepares the invocation, acquires context, runs the handler, delivers output and releases resources. The application supplies the business rules, resource factories, cleanup operations, help text and interactive behavior.
 
-Upgrading from 3.x? See the [4.0 migration guide](docs/migration-4.md).
+Upgrading from 3.x? See the [4.0 migration guide](docs/migration-4.md). For TypeScript projects on 4.0, check the [4.1 compatibility notes](docs/migration-4.md#upgrading-from-40-to-41).
 
 ## Installation
 

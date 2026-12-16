@@ -10,16 +10,26 @@ Version boundaries from `1.0.12` through `1.0.19` were checked against npm `gitH
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-16
+
+**TypeScript compatibility warning.** This minor release includes breaking changes to public types. Both CLI features are opt-in, but existing TypeScript code may need changes even when the features are disabled. See the [4.1 migration notes](docs/migration-4.md#upgrading-from-40-to-41).
+
 ### Added
 
-- Enable grouped short boolean flags with `allowGroupedFlags: true` on a command, a service or the third argument to `parseArgv`. Grouping is off by default.
+- Enable grouped short boolean flags with `allowGroupedFlags: true` on a command or service. Standalone callers can pass this setting in the third argument to `parseArgv`.
 - Collect repeated string and number options with `multiple: true`. Short and long forms share a read-only array. Each value is validated in input order.
 
 ### Changed
 
-- **Breaking TypeScript change.** `RawOptionValue` now includes `readonly (string | boolean)[]`. Update wrappers around `parseArgv` and `parseOptionsSubsetDetailed` that assume scalar values. Narrow `StringOption` and `NumberOption` by `multiple` before using their defaults. See [grouped flags and repeatable options](readme.md#grouped-flags-and-repeatable-options).
+- `RawOptionValue` now includes `readonly (string | boolean)[]`. Defaults for `StringOption` and `NumberOption` can be arrays. See [grouped flags and repeatable options](readme.md#grouped-flags-and-repeatable-options).
 - Error handlers that switch on `details.expected` should handle `'nonempty array'` for `INVALID_OPTION_TYPE` and `'array'` for `INVALID_OPTION_DEFAULT`.
+- Centralized command routing and derived terminal error phases from the command lifecycle.
+- Updated the repository URL to [Woodger-Inc/icore](https://github.com/Woodger-Inc/icore).
 - Updated FWA to 2.2.0 and Oxlint to 1.98.0.
+
+### Fixed
+
+- TypeScript now rejects calls that lose a handler's required context by widening its descriptor to `DefinedCommand`.
 
 ## [4.0.0] - 2026-12-12
 
@@ -487,6 +497,7 @@ See the [migration guide](docs/migration-4.md) for the new declaration and execu
 - Detailed changelog entries were not maintained for these releases.
 
 [Unreleased]: https://github.com/Woodger-Inc/icore/commits/develop
+[4.1.0]: https://www.npmjs.com/package/icore/v/4.1.0
 [4.0.0]: https://www.npmjs.com/package/icore/v/4.0.0
 [3.0.2]: https://www.npmjs.com/package/icore/v/3.0.2
 [3.0.1]: https://www.npmjs.com/package/icore/v/3.0.1
