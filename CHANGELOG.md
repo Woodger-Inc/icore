@@ -10,6 +10,22 @@ Version boundaries from `1.0.12` through `1.0.19` were checked against npm `gitH
 
 ## [Unreleased]
 
+## [4.1.2] - 2026-12-16
+
+This patch updates the documentation. The runtime, public TypeScript declarations and dependencies are unchanged from 4.1.1.
+
+### Added
+
+- Added an [API reference](readme.md#api-reference) to the README. It follows a command from definition to execution and shows how to prepare input, manage resources and run commands directly.
+
+### Changed
+
+- Aligned [ICORE 1, Working Draft 0.1](https://github.com/Woodger-Inc/icore/blob/4.1.2/docs/icore-1.md) with the Woodger Inc. template for organizational standards. Added a linked table of contents and cross-references between clauses, figures and tables.
+
+### Fixed
+
+- Gave [Table B.2](https://github.com/Woodger-Inc/icore/blob/4.1.2/docs/icore-1.md#table-b-2) its own number and title. Figure 2 and clause B.1 now link directly to the table.
+
 ## [4.1.1] - 2026-12-16
 
 This release updates the documentation and npm package contents. The runtime and public TypeScript declarations are unchanged.
@@ -510,6 +526,7 @@ See the [migration guide](https://github.com/Woodger-Inc/icore/blob/4.0.0/docs/m
 - Detailed changelog entries were not maintained for these releases.
 
 [Unreleased]: https://github.com/Woodger-Inc/icore/commits/develop
+[4.1.2]: https://www.npmjs.com/package/icore/v/4.1.2
 [4.1.1]: https://www.npmjs.com/package/icore/v/4.1.1
 [4.1.0]: https://www.npmjs.com/package/icore/v/4.1.0
 [4.0.0]: https://www.npmjs.com/package/icore/v/4.0.0
