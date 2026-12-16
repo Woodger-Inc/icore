@@ -76,6 +76,15 @@ The `options` object describes arguments accepted after `hello`. The `handle` fu
 
 Put the complete command path first, as in `users get --id 42`. The registry selects the longest matching path or alias before parsing options. A failure belongs to that path. `app.run(args)` returns a process exit code after the final write and cleanup.
 
+```mermaid
+flowchart LR
+    prepare["Validate input<br/>and prepare the command"] --> context["Acquire context"]
+    context -->|handle| output["Write any output"]
+    context -->|serve| service["Wait for shutdown"]
+    output --> cleanup["Run cleanups<br/>in reverse order"]
+    service --> cleanup
+```
+
 ## Command lifecycle
 
 1. Use `createCommand.withTypes<Bindings>({ metadataRequired: true })` to bind the application context, result and metadata. Declare aliases in `define()` and register the returned descriptors with the same builder.
