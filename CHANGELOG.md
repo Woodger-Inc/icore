@@ -10,6 +10,19 @@ Version boundaries from `1.0.12` through `1.0.19` were checked against npm `gitH
 
 ## [Unreleased]
 
+## [4.1.1] - 2026-12-16
+
+This release updates the documentation and npm package contents. The runtime and public TypeScript declarations are unchanged.
+
+### Added
+
+- Added [ICORE 1, Working Draft 0.1](https://github.com/Woodger-Inc/icore/blob/4.1.1/docs/icore-1.md) to the repository. It proposes requirements for CLI architecture, invocation and execution, with diagrams and conformance examples.
+
+### Changed
+
+- Excluded `docs/` from the npm package and removed the `directories.doc` entry. The README links to the roadmap on GitHub.
+- Retired the 4.x migration guide from the current documentation. The 4.0.0 and 4.1.0 entries below link to the guides for those releases.
+
 ## [4.1.0] - 2026-12-16
 
 **TypeScript compatibility warning.** This minor release includes breaking changes to public types. Both CLI features are opt-in, but existing TypeScript code may need changes even when the features are disabled. See the [4.1 migration notes](https://github.com/Woodger-Inc/icore/blob/4.1.0/docs/migration-4.md#upgrading-from-40-to-41).
@@ -497,6 +510,7 @@ See the [migration guide](https://github.com/Woodger-Inc/icore/blob/4.0.0/docs/m
 - Detailed changelog entries were not maintained for these releases.
 
 [Unreleased]: https://github.com/Woodger-Inc/icore/commits/develop
+[4.1.1]: https://www.npmjs.com/package/icore/v/4.1.1
 [4.1.0]: https://www.npmjs.com/package/icore/v/4.1.0
 [4.0.0]: https://www.npmjs.com/package/icore/v/4.0.0
 [3.0.2]: https://www.npmjs.com/package/icore/v/3.0.2

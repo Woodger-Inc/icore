@@ -1,6 +1,6 @@
 {
   "name": "icore",
-  "version": "4.1.0",
+  "version": "4.1.1",
   "description": "Typed CLI command mechanics for Node.js that keep argument parsing separate from application logic",
   "keywords": [
     "cli",
@@ -23,9 +23,6 @@
   "types": "dist/index.d.ts",
   "exports": {
     ".": "./dist/index.js"
-  },
-  "directories": {
-    "doc": "docs"
   },
   "engines": {
     "node": ">=16.9.0"
