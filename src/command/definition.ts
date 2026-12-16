@@ -5,6 +5,7 @@
  * package. The registry selects the command and controls the order of hook calls.
  */
 
+import type { ParseArgvOptions } from '../argv/parser';
 import type {
   InferOptions,
   InferProvidedOptions,
@@ -44,7 +45,7 @@ type Description<
   TSchema extends OptionsSchema,
   TPath extends CommandPath,
   TAliases extends readonly CommandPath[]
-> = {
+> = ParseArgvOptions & {
   readonly path: TPath;
   readonly aliases?: TAliases;
   readonly options: TSchema;
@@ -80,7 +81,7 @@ export type CommandSpec<
 };
 
 const specFields = [
-  'path', 'aliases', 'options', 'allowExtraPositionals', 'metadata', 'prepare'
+  'path', 'aliases', 'options', 'allowExtraPositionals', 'allowGroupedFlags', 'metadata', 'prepare'
 ] as const;
 
 /** The second argument refines invocation metadata and runs exactly one handler. */
@@ -100,9 +101,9 @@ export type CommandBehavior<
   ) => M | Promise<M>;
 };
 
-// Object spread and mapped types drop the private field.
+// Object spread and mapped types drop the private marker.
 declare class CommandIdentity {
-  private readonly defined: void;
+  private defined(): void;
 }
 
 declare const commandTypes: unique symbol;
@@ -112,19 +113,22 @@ type SnapshotPaths<T extends readonly CommandPath[]> = {
   readonly [Index in keyof T]: Readonly<T[Index]>;
 };
 
-/** The choices list is the only nested option value that gets its own copy. */
+/** Lists of choices and repeatable defaults belong to the descriptor. */
 type SnapshotOption<T> = T extends OptionDefinition ? {
-  readonly [Key in keyof T]: Key extends 'choices' ? Readonly<T[Key]> : T[Key];
+  readonly [Key in keyof T]: Key extends 'choices' | 'default' ? Readonly<T[Key]> : T[Key];
 } : never;
 
 type SnapshotSchema<T extends OptionsSchema> = {
   readonly [Name in keyof T]: SnapshotOption<T[Name]>;
 };
 
-/** An immutable descriptor that preserves inferred types and keeps command hooks private. */
+/**
+ * An immutable descriptor that preserves inferred types and keeps command hooks private.
+ * Once the context type is erased, no input is known to satisfy the handler.
+ */
 export type DefinedCommand<
   TSchema extends OptionsSchema = OptionsSchema,
-  TContext = unknown,
+  TContext = never,
   TResult = unknown,
   TPath extends CommandPath = CommandPath,
   TMetadata = unknown,
@@ -137,7 +141,8 @@ export type DefinedCommand<
   SnapshotPaths<TAliases>
 > & Metadata<TMetadata, TRequired> & {
   readonly [commandTypes]: {
-    context: TContext;
+    // The handler consumes context. Widening the descriptor must not relax its requirements.
+    context: (value: TContext) => void;
     result: TResult;
     payload: TPayload;
     aliases: SnapshotPaths<TAliases>;
@@ -145,7 +150,8 @@ export type DefinedCommand<
 };
 
 /** Application context required by the selected handler. */
-export type CommandContext<C extends DefinedCommand> = C[typeof commandTypes]['context'];
+export type CommandContext<C extends DefinedCommand> =
+  Parameters<C[typeof commandTypes]['context']>[0];
 /** The handler's result type after awaiting its return value. */
 export type CommandResult<C extends DefinedCommand> = Awaited<C[typeof commandTypes]['result']>;
 /** The payload that prepare supplies to the handler. */
@@ -185,9 +191,10 @@ export type CommandTypeBindings = {
 declare const boundTypes: unique symbol;
 
 /** A private brand ties the descriptor to its builder's type bindings. */
-export type BoundDefinition<T extends CommandTypeBindings> = DefinedCommand & {
-  readonly [boundTypes]: (bindings: T) => T;
-};
+export type BoundDefinition<T extends CommandTypeBindings> =
+  DefinedCommand<OptionsSchema, T['context']> & {
+    readonly [boundTypes]: (bindings: T) => T;
+  };
 
 /** A named type lets applications export commands in their own declaration files. */
 export type BoundCommandDefinition<
@@ -281,14 +288,18 @@ function copyPath(path: unknown): CommandPath {
   return Object.freeze(words) as CommandPath;
 }
 
-/** Copies and freezes the schema, each option definition and each list of choices. */
+/** Copies and freezes each declaration and its lists without freezing caller-owned arrays. */
 function copySchema(options: OptionsSchema): OptionsSchema {
   return Object.freeze(Object.fromEntries(Object.entries(options).map(([name, option]) => {
     const choices = 'choices' in option && option.choices !== undefined
       ? { choices: Object.freeze([...option.choices]) }
       : {};
 
-    return [name, Object.freeze({ ...option, ...choices })];
+    const defaults = Array.isArray(option.default)
+      ? { default: Object.freeze(Array.from<unknown>(option.default)) }
+      : {};
+
+    return [name, Object.freeze({ ...option, ...choices, ...defaults })];
   }))) as OptionsSchema;
 }
 

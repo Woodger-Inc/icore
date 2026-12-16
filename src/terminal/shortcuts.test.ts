@@ -12,11 +12,13 @@ function setup() {
   const events: string[] = [];
   const search = defineCommand({
     path: ['items', 'search'],
-    aliases: [['find']],
+    aliases: [['find'], ['catalog', 'find']],
     allowExtraPositionals: true,
+    allowGroupedFlags: true,
     options: {
       query: { type: 'string', required: true, alias: 'q' },
-      raw: { type: 'boolean' }
+      raw: { type: 'boolean', alias: 'r' },
+      tag: { type: 'string', multiple: true, alias: 't' }
     },
     prepare({ options, positionals }) {
       events.push('prepare');
@@ -90,14 +92,15 @@ describe('createTerminalApp', () => {
     const { app, events } = setup();
 
     for (const args of [
-      ['--help'], ['items', '-h'], ['find', '--help'], ['items', 'search', '--raw', '-h'],
-      ['items', 'search', '-v'], ['--version']
+      ['--help'], ['items', '-h'], ['catalog', '--help'], ['find', '--help'],
+      ['items', 'search', '--raw', '-h'], ['items', 'search', '-v'], ['--version']
     ]) {
       assert.equal(await app.run(args), 0);
     }
 
     assert.deepEqual(events, [
-      '/', 'items/', 'find/items search', 'items search/items search', 'version', 'version'
+      '/', 'items/', 'catalog/', 'find/items search', 'items search/items search',
+      'version', 'version'
     ]);
   });
 
@@ -116,6 +119,24 @@ describe('createTerminalApp', () => {
       'prepare', 'open', '-v',
       'prepare', 'open', 'x/-h'
     ]);
+  });
+
+  test('checks grouped shortcuts only after selecting a command and consuming values', async () => {
+    const { app, events } = setup();
+
+    assert.equal(await app.run(['find', '-t', 'one', '--tag=two', '-rh']), 0);
+    assert.equal(await app.run(['items', 'search', '-rv']), 0);
+    assert.deepEqual(events, ['find/items search', 'version']);
+    events.length = 0;
+
+    for (const args of [['find', '-hv'], ['find', '-rh', '--help'], ['find', '-hx'], ['-rh']]) {
+      assert.equal(await app.run(args), 2);
+    }
+    assert.deepEqual(events, ['prepare', 'prepare', 'prepare', 'prepare']);
+    events.length = 0;
+
+    assert.equal(await app.run(['find', '-q', 'x', '-t', '-rh', '--tag', '--help']), 0);
+    assert.deepEqual(events, ['prepare', 'open', 'x']);
   });
 
   test('rejects conflicting flags and requests that would require guessing a route', async () => {

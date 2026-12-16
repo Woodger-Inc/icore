@@ -5,8 +5,20 @@
  * Command selection and value validation happen separately.
  */
 
-import type { OptionDefinition, OptionsSchema, RawOptionValue } from '../options/schema';
+import {
+  validateOptionMultiplicity,
+  type OptionDefinition,
+  type OptionsSchema,
+  type RawOptionToken,
+  type RawOptionValue
+} from '../options/schema';
 import { IcoreError } from '../errors/icore-error';
+
+/** Syntax enabled for the selected command or a standalone parse. */
+export type ParseArgvOptions = {
+  /** Accept groups such as -abc only when every letter names a boolean flag. */
+  readonly allowGroupedFlags?: boolean;
+};
 
 /** Parsed arguments before handler selection and option validation. */
 export type ParsedArgv = {
@@ -27,14 +39,35 @@ const negatedOptionPrefix = 'no-';
 const optionValueSeparator = '=';
 
 /**
- * Parses the arguments in one pass. The -- delimiter ends option parsing. Using both the short and
- * long forms of the same option counts as a duplicate.
+ * Parses arguments in one pass. The -- delimiter ends option parsing. Short and long names
+ * share one entry. Repeated names are errors unless the schema declares multiple values.
  */
-export function parseArgv(args: readonly string[], schema?: OptionsSchema): ParsedArgv {
+export function parseArgv(
+  args: readonly string[],
+  schema?: OptionsSchema,
+  settings: ParseArgvOptions = {}
+): ParsedArgv {
+  const allowGroupedFlags = readGroupedFlags(settings);
   const positionals: string[] = [];
-  const options = Object.create(null) as Record<string, RawOptionValue>;
+  const options = Object.create(null) as Record<string, RawOptionToken | RawOptionToken[]>;
   const aliases = buildShortAliasMap(schema);
   let parseOptions = true;
+
+  /** All spellings use the canonical name for duplicate checks and collection. */
+  function record(name: string, value: RawOptionToken, definition?: OptionDefinition): void {
+    const previous = options[name];
+
+    if (Array.isArray(previous)) {
+      previous.push(value);
+      return;
+    }
+
+    if (previous !== undefined) {
+      throw createDuplicateArgumentError(name);
+    }
+
+    options[name] = definition?.multiple === true ? [value] : value;
+  }
 
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
@@ -53,6 +86,27 @@ export function parseArgv(args: readonly string[], schema?: OptionsSchema): Pars
       continue;
     }
 
+    if (allowGroupedFlags && /^-[A-Za-z]{2,}$/.test(arg)) {
+      for (const letter of arg.slice(shortOptionPrefix.length)) {
+        const alias = aliases.get(letter);
+
+        if (alias === undefined) {
+          throw createUnexpectedArgumentError(arg, `Unknown flag '-${letter}' in '${arg}'`);
+        }
+
+        if (alias.definition.type !== 'boolean') {
+          throw createUnexpectedArgumentError(
+            arg,
+            `Option '-${letter}' requires a value and cannot appear in '${arg}'`
+          );
+        }
+
+        record(alias.name, true);
+      }
+
+      continue;
+    }
+
     if (isShortOptionToken(arg)) {
       const alias = aliases.get(arg.slice(shortOptionPrefix.length));
 
@@ -61,24 +115,20 @@ export function parseArgv(args: readonly string[], schema?: OptionsSchema): Pars
         continue;
       }
 
-      if (Object.hasOwn(options, alias.name)) {
-        throw createDuplicateArgumentError(alias.name);
-      }
-
       if (alias.definition.type === 'boolean') {
-        options[alias.name] = true;
+        record(alias.name, true);
         continue;
       }
 
       const nextArg = args[index + 1];
 
       if (nextArg !== undefined && nextArg !== longOptionPrefix) {
-        options[alias.name] = nextArg;
+        record(alias.name, nextArg, alias.definition);
         index += 1;
         continue;
       }
 
-      options[alias.name] = true;
+      record(alias.name, true, alias.definition);
       continue;
     }
 
@@ -108,52 +158,57 @@ export function parseArgv(args: readonly string[], schema?: OptionsSchema): Pars
       const negatedDefinition = getOwnOptionDefinition(schema, negatedName);
 
       if (negatedDefinition?.type === 'boolean') {
-        if (Object.hasOwn(options, negatedName)) {
-          throw createDuplicateArgumentError(negatedName);
-        }
-
-        options[negatedName] = false;
+        record(negatedName, false);
         continue;
       }
     }
 
-    if (Object.hasOwn(options, name)) {
-      throw createDuplicateArgumentError(name);
-    }
-
     if (separatorIndex !== -1) {
-      options[name] = option.slice(separatorIndex + optionValueSeparator.length);
+      record(name, option.slice(separatorIndex + optionValueSeparator.length), definition);
       continue;
     }
 
     if (definition?.type === 'boolean') {
-      options[name] = true;
+      record(name, true);
       continue;
     }
 
     const nextArg = args[index + 1];
 
-    if (definition !== undefined && nextArg !== undefined && nextArg !== '--') {
-      options[name] = nextArg;
+    if (
+      nextArg !== undefined && nextArg !== longOptionPrefix
+      && (definition !== undefined || !nextArg.startsWith(shortOptionPrefix))
+    ) {
+      record(name, nextArg, definition);
       index += 1;
       continue;
     }
 
-    if (nextArg !== undefined && !nextArg.startsWith('-')) {
-      options[name] = nextArg;
-      index += 1;
-      continue;
-    }
+    record(name, true, definition);
+  }
 
-    options[name] = true;
+  for (const value of Object.values(options)) {
+    if (Array.isArray(value)) {
+      Object.freeze(value);
+    }
   }
 
   return { positionals, options: { ...options } };
 }
 
-/** Checks short aliases when building a registry or adding shortcut flags. */
-export function validateAliases(schema: OptionsSchema): void {
+/** Checks tokenization rules when building a registry or adding shortcut flags. */
+export function validateArgvSchema(schema: OptionsSchema, settings: ParseArgvOptions): void {
+  readGroupedFlags(settings);
   buildShortAliasMap(schema);
+}
+
+/** Rejects non-boolean settings from untyped callers before interpreting any token. */
+function readGroupedFlags({ allowGroupedFlags = false }: ParseArgvOptions): boolean {
+  if (typeof allowGroupedFlags !== 'boolean') {
+    throw new TypeError('Expected allowGroupedFlags to be a boolean');
+  }
+
+  return allowGroupedFlags;
 }
 
 /** Recognizes a shortcut without selecting a command or guessing which other flags take values. */
@@ -190,7 +245,13 @@ function buildShortAliasMap(schema: OptionsSchema | undefined): Map<string, Shor
   for (const name of Object.keys(schema)) {
     const definition = schema[name];
 
-    if (definition === undefined || definition.alias === undefined) {
+    if (definition === undefined) {
+      continue;
+    }
+
+    validateOptionMultiplicity(name, definition);
+
+    if (definition.alias === undefined) {
       continue;
     }
 
@@ -238,10 +299,13 @@ function createDuplicateArgumentError(name: string): IcoreError<'DUPLICATE_ARGUM
 }
 
 /** Preserves the original token when reporting malformed option syntax. */
-function createUnexpectedArgumentError(argument: string): IcoreError<'UNEXPECTED_ARGUMENT'> {
+function createUnexpectedArgumentError(
+  argument: string,
+  message = `Unexpected argument '${argument}'`
+): IcoreError<'UNEXPECTED_ARGUMENT'> {
   return new IcoreError(
     'UNEXPECTED_ARGUMENT',
-    `Unexpected argument '${argument}'`,
+    message,
     {
       reason: 'malformed-option',
       argument

@@ -6,9 +6,15 @@ import {
   createTerminalApp,
   defineCommand,
   isPreparedCommandName,
+  parseArgv,
+  parseOptions,
   runCommand,
   runCommandFromRegistry,
-  runPreparedCommand
+  runPreparedCommand,
+  type DefinedCommand,
+  type ParseArgvOptions,
+  type ParsedArgv,
+  type RawOptionValue
 } from './index';
 
 // These exports test declaration generation for applications that publish their own commands.
@@ -50,6 +56,29 @@ describe('createCommand', () => {
     assert.equal(prepared.name, 'items list');
   });
 });
+
+function assertCommandContextTypes(): void {
+  const erased: DefinedCommand = list;
+
+  // @ts-expect-error An erased descriptor cannot prove that the handler accepts this context.
+  void runCommand(erased, ['ls'], {});
+
+  // @ts-expect-error A command requiring an id cannot be registered as accepting an optional id.
+  const optional: DefinedCommand<typeof list.options, { id?: string }, string> = list;
+  void optional;
+
+  const checked = list satisfies DefinedCommand;
+  const result: Promise<string> = runCommand(checked, ['ls'], { id: 'store' });
+  void result;
+
+  createTerminalApp({
+    commands: createCommands([checked]),
+    // @ts-expect-error Checking the descriptor with satisfies preserves the required id.
+    createContext: () => ({})
+  });
+}
+
+void assertCommandContextTypes;
 
 async function assertMixedRegistryTypes(): Promise<void> {
   const show = defineCommand({
@@ -142,3 +171,34 @@ function assertPreparedHookTypes(): void {
 }
 
 void assertPreparedHookTypes;
+
+function assertOptionTypes(multiple: boolean): void {
+  const settings: ParseArgvOptions = { allowGroupedFlags: true };
+  const schema = {
+    tag: { type: 'string', multiple: true },
+    id: { type: 'number', multiple, required: true }
+  } as const;
+  const parsed: ParsedArgv = parseArgv(['--tag=a', '--id=1'], schema, settings);
+  const raw: RawOptionValue | undefined = parsed.options['tag'];
+  const options = parseOptions(schema, parsed.options);
+
+  // @ts-expect-error Raw values may include an array of occurrences.
+  const scalar: string | boolean | undefined = raw;
+  // @ts-expect-error Optional lists can be absent.
+  const required: readonly string[] = options.tag;
+  // @ts-expect-error Validated lists cannot be modified.
+  options.tag?.push('b');
+  // @ts-expect-error A runtime setting can produce either a number or a list of numbers.
+  const single: number = options.id;
+  // @ts-expect-error The same setting may disable collection.
+  const listOnly: readonly number[] = options.id;
+  // @ts-expect-error Scalar options cannot have a list default.
+  parseOptions({ tag: { type: 'string', default: ['a'] } }, {});
+
+  void scalar;
+  void required;
+  void single;
+  void listOnly;
+}
+
+void assertOptionTypes;

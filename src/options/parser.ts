@@ -6,6 +6,7 @@
  */
 
 import { IcoreError, type IcoreErrorDetails } from '../errors/icore-error';
+import { validateOptionMultiplicity } from './schema';
 import type {
   BooleanOption,
   InferOptions,
@@ -76,6 +77,7 @@ export function parseOptionsDetailed<const TSchema extends OptionsSchema>(
       continue;
     }
 
+    validateOptionMultiplicity(optionName, definition);
     provided[name] = value !== undefined;
 
     if (value === undefined) {
@@ -89,6 +91,19 @@ export function parseOptionsDetailed<const TSchema extends OptionsSchema>(
       }
 
       parsed[name] = undefined;
+      continue;
+    }
+
+    if (definition.multiple === true) {
+      const items: readonly RawOptionValue[] = Array.isArray(value) ? value : [value];
+
+      if (items.length === 0) {
+        throw createExpectedOptionTypeError(optionName, 'nonempty array', value);
+      }
+
+      parsed[name] = Object.freeze(Array.from(items, (item) =>
+        parseOptionValue(optionName, definition, item)
+      ));
       continue;
     }
 
@@ -145,6 +160,21 @@ function parseOptionValue(
 function parseDefaultOptionValue(name: string, definition: OptionDefinition): unknown {
   const value = definition.default;
 
+  if (definition.multiple === true) {
+    if (!Array.isArray(value)) {
+      throw createExpectedDefaultError(name, 'array', value);
+    }
+
+    return Object.freeze(Array.from(value, (item: unknown) =>
+      validateDefault(name, definition, item)
+    ));
+  }
+
+  return validateDefault(name, definition, value);
+}
+
+/** Every default must satisfy the same choices and numeric constraints as an explicit value. */
+function validateDefault(name: string, definition: OptionDefinition, value: unknown): unknown {
   if (definition.type === 'string') {
     if (typeof value !== 'string' || value.trim() === '') {
       throw createExpectedDefaultError(name, 'string', value);
@@ -382,7 +412,7 @@ function createExpectedRequiredArgumentError(
 /** Records the supplied value and the expected option type. */
 function createExpectedOptionTypeError(
   name: string,
-  expected: 'string' | 'boolean flag' | 'number',
+  expected: 'string' | 'boolean flag' | 'number' | 'nonempty array',
   value: unknown
 ): IcoreError<'INVALID_OPTION_TYPE'> {
   return createInvalidOptionTypeError(
@@ -398,7 +428,7 @@ function createExpectedOptionTypeError(
 /** Reports a default of the wrong type as a schema error. */
 function createExpectedDefaultError(
   name: string,
-  expected: 'string' | 'boolean' | 'number',
+  expected: 'string' | 'boolean' | 'number' | 'array',
   value: unknown
 ): IcoreError<'INVALID_OPTION_DEFAULT'> {
   return createInvalidOptionDefaultError(

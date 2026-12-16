@@ -1,6 +1,6 @@
 {
   "name": "icore",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "description": "Typed CLI command mechanics for Node.js that keep argument parsing separate from application logic",
   "keywords": [
     "cli",
@@ -17,7 +17,7 @@
   "homepage": "https://woodger.org/icore",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/woodger/icore.git"
+    "url": "git+https://github.com/Woodger-Inc/icore.git"
   },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -38,8 +38,8 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
-    "fwa": "^2.1.6",
-    "oxlint": "^1.97.0",
+    "fwa": "^2.2.0",
+    "oxlint": "^1.98.0",
     "oxlint-tsgolint": "^7.0.2009",
     "typescript": "^7.0.2"
   }

@@ -15,7 +15,12 @@ import {
   type Commands,
   type PreparedCommand
 } from '../command/mechanics';
-import type { OutputAttempt, ResourceScope } from '../command/lifecycle';
+import type {
+  ExecutionPhase,
+  OutputAttempt,
+  OutputPhase,
+  ResourceScope
+} from '../command/lifecycle';
 import { CliUsageError } from '../errors/cli-usage-error';
 import {
   selectShortcut,
@@ -49,16 +54,6 @@ export type TerminalCommandOutput =
  */
 export type TerminalOutputAttempt = OutputAttempt;
 
-/** The terminal operation in which the failure occurred. */
-export type TerminalErrorPhase =
-  | 'prepare'
-  | 'acquire'
-  | 'execute'
-  | 'cleanup'
-  | 'render'
-  | 'write'
-  | 'external';
-
 /**
  * Context for the error policy. After preparation, the context includes the prepared command. Help
  * and version requests skip command preparation and identify the shortcut by name.
@@ -69,12 +64,12 @@ export type TerminalErrorContext<TPrepared> =
     args: readonly string[];
   }
   | {
-    phase: 'render' | 'write';
+    phase: OutputPhase;
     shortcut: 'help' | 'version';
     args: readonly string[];
   }
   | {
-    phase: 'acquire' | 'execute' | 'render' | 'write' | 'cleanup';
+    phase: ExecutionPhase;
     prepared: TPrepared;
     args?: readonly string[];
   }
@@ -83,6 +78,9 @@ export type TerminalErrorContext<TPrepared> =
     args?: readonly string[];
     prepared?: TPrepared;
   };
+
+/** The terminal operation in which the failure occurred. */
+export type TerminalErrorPhase = TerminalErrorContext<unknown>['phase'];
 
 /** The application defines how to render diagnostics and choose exit codes. */
 export type TerminalErrorPolicy<TPrepared> = {
@@ -94,7 +92,7 @@ export type TerminalErrorPolicy<TPrepared> = {
 
 type TerminalCommandDefinition = DefinedCommand<
   OptionsSchema,
-  unknown,
+  never,
   TerminalCommandOutput | void | Promise<TerminalCommandOutput | void>
 >;
 
@@ -296,7 +294,7 @@ export function createTerminalApp<
    * Writes shortcut text without creating a context. Failures preserve the shortcut name and phase.
    */
   async function runShortcut(shortcut: Shortcut, args: readonly string[]): Promise<number> {
-    let phase: 'render' | 'write' = 'render';
+    let phase: OutputPhase = 'render';
 
     try {
       const text = await shortcut.render();
@@ -409,7 +407,7 @@ async function writeTerminalOutput(result: RenderedTerminalOutput, output: Outpu
 
 /** Includes arguments only when execution started from the original command line. */
 function createPreparedErrorContext<TPrepared>(
-  phase: 'acquire' | 'execute' | 'render' | 'write' | 'cleanup',
+  phase: ExecutionPhase,
   prepared: TPrepared,
   args: readonly string[] | undefined
 ): TerminalErrorContext<TPrepared> {

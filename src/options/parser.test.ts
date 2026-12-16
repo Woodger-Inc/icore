@@ -397,6 +397,102 @@ describe('parseOptions', () => {
 });
 
 describe('parseOptionsDetailed', () => {
+  const schema = {
+    tag: { type: 'string', multiple: true, choices: ['one', 'two'] },
+    id: { type: 'number', multiple: true, integer: true, min: 1, max: 10, default: [2, 3] }
+  } as const;
+
+  test('rejects repeatable booleans even without an explicit value', () => {
+    const invalid = { all: { type: 'boolean', multiple: true } } as const;
+
+    // @ts-expect-error Direct validation also rejects invalid JavaScript declarations.
+    assert.throws(() => parseOptionsDetailed(invalid, {}), /Boolean option '--all'/);
+  });
+
+  test('distinguishes absence, defaults and a single explicit value for repeatable options', () => {
+    const absent = parseOptionsDetailed(schema, {});
+    const supplied = parseOptionsDetailed(schema, { tag: 'one', id: ['2'] });
+    const tags: readonly ('one' | 'two')[] | undefined = supplied.options.tag;
+    const ids: readonly number[] = supplied.options.id;
+
+    assert.deepEqual(absent, {
+      options: { tag: undefined, id: [2, 3] },
+      provided: { tag: false, id: false }
+    });
+    assert.deepEqual(tags, ['one']);
+    assert.deepEqual(ids, [2]);
+    assert.deepEqual(supplied.provided, { tag: true, id: true });
+    assert.ok(Object.isFrozen(absent.options.id));
+    assert.ok(Object.isFrozen(tags));
+    assert.ok(Object.isFrozen(ids));
+  });
+
+  test('preserves order and duplicate values without retaining caller-owned lists', () => {
+    const tags = ['one', 'two', 'one'];
+    const parsed = parseOptions(schema, { tag: tags, id: ['3', '1', '3'] });
+
+    tags.pop();
+    assert.deepEqual(parsed.tag, ['one', 'two', 'one']);
+    assert.deepEqual(parsed.id, [3, 1, 3]);
+    assert.equal(Reflect.set(parsed.id, 0, 4), false);
+  });
+
+  test('requires an occurrence unless the schema supplies a default', () => {
+    const required = { tag: { ...schema.tag, required: true } } as const;
+    const tags: readonly ('one' | 'two')[] = parseOptions(required, { tag: ['one'] }).tag;
+
+    assert.deepEqual(tags, ['one']);
+    assert.throws(() => parseOptions(required, {}), { code: 'EXPECTED_REQUIRED_ARGUMENT' });
+    assert.throws(() => parseOptions(required, { tag: [] }), (error) =>
+      IcoreError.is(error, 'INVALID_OPTION_TYPE') && error.details.expected === 'nonempty array');
+    assert.deepEqual(parseOptionsDetailed({ tag: { ...required.tag, default: [] } }, {}), {
+      options: { tag: [] },
+      provided: { tag: false }
+    });
+  });
+
+  test('validates each occurrence and reports the rejected value', () => {
+    for (const value of ['0', '11', '1.5', '1.00000000000000001', '1e2', '', true]) {
+      assert.throws(() => parseOptions(schema, { id: ['2', value] }), (error) =>
+        IcoreError.is(error, 'INVALID_OPTION_TYPE') && error.details.option === 'id');
+    }
+
+    assert.throws(() => parseOptions(schema, { tag: ['one', 'other'] }), (error) =>
+      IcoreError.is(error, 'INVALID_OPTION_CHOICE') && error.details.value === 'other');
+    assert.throws(() => parseOptions(schema, { tag: ['one', ' '] }), {
+      code: 'INVALID_OPTION_TYPE'
+    });
+
+    const sparse = ['one'];
+
+    sparse.length = 2;
+    assert.throws(() => parseOptions(schema, { tag: sparse }), { code: 'INVALID_OPTION_TYPE' });
+  });
+
+  test('checks each default and rejects a scalar default for a repeatable option', () => {
+    for (const option of [
+      { ...schema.tag, default: ['one', 'other'] },
+      { ...schema.tag, default: ['one', ''] },
+      { ...schema.id, default: [1, 11] },
+      { ...schema.id, default: [1, 1.5] }
+    ]) {
+      assert.throws(() => parseOptions({ key: option }, {}), (error) =>
+        IcoreError.is(error, 'INVALID_OPTION_DEFAULT') && error.category === 'definition');
+    }
+
+    // @ts-expect-error JavaScript callers can pass a scalar default to a repeatable option.
+    assert.throws(() => parseOptions({ tag: { ...schema.tag, default: 'one' } }, {}), (error) =>
+      IcoreError.is(error, 'INVALID_OPTION_DEFAULT') && error.details.expected === 'array');
+  });
+
+  test('rejects lists supplied to scalar options', () => {
+    for (const key of [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }] as const) {
+      assert.throws(() => parseOptions({ key }, { key: ['1'] }), {
+        code: 'INVALID_OPTION_TYPE'
+      });
+    }
+  });
+
   test('returns parsed options and user-provided metadata', () => {
     type Options = InferOptions<typeof schema>;
     type Provided = InferProvidedOptions<typeof schema>;
@@ -467,6 +563,18 @@ describe('parseOptionsDetailed', () => {
 });
 
 describe('parseOptionsSubsetDetailed', () => {
+  test('preserves unvalidated lists for a later subset', () => {
+    const result = parseOptionsSubsetDetailed({ tag: { type: 'string', multiple: true } }, {
+      tag: ['two', 'one'],
+      id: ['3', '1']
+    });
+    const parsed = parseOptions({ id: { type: 'number', multiple: true } }, result.rest);
+
+    assert.deepEqual(result.options.tag, ['two', 'one']);
+    assert.deepEqual(result.rest, { id: ['3', '1'] });
+    assert.deepEqual(parsed.id, [3, 1]);
+  });
+
   test('validates known options and returns untouched rest options', () => {
     const schema = {
       help: {

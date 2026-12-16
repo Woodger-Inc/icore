@@ -4,6 +4,25 @@ import { parseOptions } from './parser';
 import { mergeOptionsSchema, type InferOptions } from './schema';
 
 describe('mergeOptionsSchema', () => {
+  test('uses the winning declaration for the shape and choices of each value', () => {
+    const schema = mergeOptionsSchema({
+      tag: { type: 'string', default: 'old' },
+      count: { type: 'number', multiple: true }
+    }, {
+      tag: { type: 'string', multiple: true, choices: ['a', 'b'], default: [] },
+      count: { type: 'number', required: true },
+      id: { type: 'number', multiple: true, choices: [1, 2], required: true }
+    });
+    const options = parseOptions(schema, { count: '5', id: ['2', '1'] });
+    const tags: readonly ('a' | 'b')[] = options.tag;
+    const ids: readonly (1 | 2)[] = options.id;
+    const count: number = options.count;
+
+    assert.deepEqual(tags, []);
+    assert.deepEqual(ids, [2, 1]);
+    assert.equal(count, 5);
+  });
+
   test('merges schemas and preserves literal option types', () => {
     const sdkOptions = {
       token: {

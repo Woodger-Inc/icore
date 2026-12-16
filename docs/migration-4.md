@@ -158,3 +158,14 @@ The context scope accepts registrations only during acquisition. The service rec
 - Error policies can distinguish `prepare`, `acquire`, `execute`, `render`, `write`, `cleanup` and `external`. Shortcut render and write errors carry `shortcut`. If a primary failure and cleanup both fail, the policy receives the original phase and an `AggregateError` with the primary failure first. The default policy returns 1. A failing stderr writer rejects the reporting operation.
 - For a custom host, use `commands.prepare(args)` and `commands.run(prepared, context)`. Narrow mixed contexts with `isPreparedCommandName`. The low-level form is `runPreparedCommand(commands.registry, prepared, context)`. The host must await output, handle stream failures and close its context. All runners await `serve` and its cleanup before returning.
 - A Node writable must acknowledge each chunk. When it returns false, the writer also waits for backpressure to clear. For custom sinks use a promise for asynchronous acceptance. Await each write before starting the next one or exiting the process.
+
+## Upgrading from 4.0 to 4.1
+
+[Grouped flags and repeatable options](../readme.md#grouped-flags-and-repeatable-options) are opt-in. Existing command lines keep their syntax. Run your TypeScript checks after upgrading, even if you keep the same schemas.
+
+| If your code uses | What to check |
+| --- | --- |
+| Wrappers around `parseArgv` or `parseOptionsSubsetDetailed` | Use `Record<string, RawOptionValue>` for raw options and `rest`. A value can be a read-only array of strings or booleans. Validate `rest` with the schema for the remaining options. |
+| `StringOption` or `NumberOption` defaults | Check `option.multiple` before reading `option.default`. A repeatable default is a read-only array when present. |
+| Explicit `DefinedCommand` annotations | Preserve the inferred descriptor with `const checked = command satisfies DefinedCommand`. A bare `DefinedCommand` annotation loses the handler's context type, so TypeScript rejects execution through that reference. |
+| Exhaustive error handling | Handle `details.expected === 'nonempty array'` for empty explicit lists and `'array'` when a repeatable option has a scalar default. |

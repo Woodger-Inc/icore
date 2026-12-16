@@ -22,10 +22,19 @@ export type Execution<Input, Result> =
     serve: undefined extends Result ? (input: Input, scope: ResourceScope) => Promise<void> : never;
   };
 
+/** Context factories and services can register cleanup only during their own phase. */
+type ScopeOwner = 'acquire' | 'execute';
+
+/** Commands and terminal shortcuts share the same output phases. */
+export type OutputPhase = 'render' | 'write';
+
+/** Phases a prepared command can reach before all resources have been released. */
+export type ExecutionPhase = ScopeOwner | OutputPhase | 'cleanup';
+
 /** The output adapter distinguishes rendering failures from write failures. */
 export type OutputAttempt =
   | { ok: true }
-  | { ok: false; phase: 'render' | 'write'; error: unknown };
+  | { ok: false; phase: OutputPhase; error: unknown };
 
 /** Direct callers own their context. Managed callers supply acquisition and output adapters. */
 export type ExecutionHost =
@@ -37,7 +46,7 @@ export type ExecutionHost =
 
 type Failure = {
   ok: false;
-  phase: 'acquire' | 'execute' | 'render' | 'write' | 'cleanup';
+  phase: ExecutionPhase;
   error: unknown;
 };
 
@@ -53,11 +62,11 @@ export async function runWithResources<Input>(
   createInput: (context: unknown) => Input
 ): Promise<Outcome> {
   const cleanups: Cleanup[] = [];
-  let phase: Failure['phase'] = 'acquire';
+  let phase: ExecutionPhase = 'acquire';
   let outcome: Outcome = { ok: true, result: undefined };
 
   /** Captures the registration window so a retained context scope cannot be used by a service. */
-  function scope(owner: 'acquire' | 'execute'): ResourceScope {
+  function scope(owner: ScopeOwner): ResourceScope {
     return {
       /** Rejects late registrations so the callback list stays fixed during cleanup. */
       defer(cleanup) {

@@ -4,6 +4,37 @@ import { defineCommand } from './definition';
 import { runCommand } from './mechanics';
 
 describe('defineCommand', () => {
+  test('takes a read-only snapshot of list defaults for each command', async () => {
+    const defaults = ['one', 'two'];
+    const command = defineCommand({
+      path: ['list'],
+      options: { tag: { type: 'string', multiple: true, default: defaults } },
+      handle({ options, provided }) {
+        return { tags: options.tag, explicit: provided.tag };
+      }
+    });
+
+    defaults.push('three');
+    assert.deepEqual(command.options.tag.default, ['one', 'two']);
+    assert.ok(Object.isFrozen(command.options.tag.default));
+
+    const result = await runCommand(command, ['list'], undefined);
+
+    assert.deepEqual(result, { tags: ['one', 'two'], explicit: false });
+    assert.ok(Object.isFrozen(result.tags));
+    assert.deepEqual(await runCommand(command, ['list', '--tag=one'], undefined), {
+      tags: ['one'],
+      explicit: true
+    });
+
+    function checkReadonlyDefaults(): void {
+      // @ts-expect-error Mutable input lists become read-only on the descriptor.
+      command.options.tag.default.push('other');
+    }
+
+    void checkReadonlyDefaults;
+  });
+
   test('rejects missing handlers at definition time', () => {
     assert.throws(
       // @ts-expect-error JavaScript callers can omit the handler.
@@ -93,6 +124,8 @@ describe('command hooks', () => {
     assert.throws(() => defineCommand(spec, legacy), /Expected prepare/);
     // @ts-expect-error The behavior cannot override a route or its metadata.
     assert.throws(() => defineCommand(spec, { ...handler, ...route }), /Expected prepare/);
+    // @ts-expect-error The spec owns flag syntax even when the behavior is supplied separately.
+    assert.throws(() => defineCommand(spec, { ...handler, allowGroupedFlags: true }), /spec/);
     // @ts-expect-error A command cannot both handle and serve.
     assert.throws(() => defineCommand({ ...route, ...mixed }), /exactly one/);
     // @ts-expect-error Prepared commands also require exactly one handler.

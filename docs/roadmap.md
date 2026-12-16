@@ -4,7 +4,7 @@ This document records directional decisions that are useful for contributors but
 
 ## Terminal error reporting
 
-- Terminal error rendering and exit-code selection use the reusable policy contract defined in [`src/terminal/app.ts`](https://github.com/woodger/icore/blob/main/src/terminal/app.ts).
+- Terminal error rendering and exit-code selection use the reusable policy contract defined in [`src/terminal/app.ts`](https://github.com/Woodger-Inc/icore/blob/main/src/terminal/app.ts).
 - Built-in terminal execution and application code that creates and closes its own resources use that policy through `TerminalApp.reportError(...)`.
 - Command phases distinguish preparation, acquisition, execution, rendering, writing and cleanup. The original phase survives cleanup failures. Shortcut errors carry the shortcut name. Application code outside the terminal app can report external failures.
 - Help text remains application policy; `icore` only provides the extension point used to render it.

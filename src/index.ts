@@ -5,7 +5,7 @@
  * terminal app. Each module implements its own contract.
  */
 
-export { parseArgv, type ParsedArgv } from './argv/parser';
+export { parseArgv, type ParseArgvOptions, type ParsedArgv } from './argv/parser';
 export type { BoundCommandDefinition } from './command/definition';
 export {
   createCommand,

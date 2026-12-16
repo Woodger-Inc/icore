@@ -15,6 +15,7 @@ import {
   isTerminalCommandOutput,
   type TerminalCommandOutput,
   type TerminalErrorContext,
+  type TerminalErrorPhase,
   type TerminalOutputAttempt
 } from './app';
 
@@ -750,7 +751,7 @@ describe('createTerminalApp', () => {
 
   test('rejects malformed async iterables during rendering', async () => {
     const memory = createMemoryOutput();
-    let phase: string | undefined;
+    let phase: TerminalErrorPhase | undefined;
     const commands = createCommands([
       defineCommand({
         path: ['invalid'],
@@ -790,7 +791,7 @@ describe('createTerminalApp', () => {
     for (const invalidChunk of [123, undefined, null, false, {}]) {
       const memory = createMemoryOutput();
       let closed = false;
-      let phase: string | undefined;
+      let phase: TerminalErrorPhase | undefined;
       const commands = createCommands([
         defineCommand({
           path: ['stream'],
@@ -901,9 +902,13 @@ describe('createTerminalApp', () => {
     const failure = new Error('failed');
     const contexts: TerminalErrorContext<PreparedCommand<typeof status>>[] = [
       { phase: 'prepare', args },
+      { phase: 'acquire', prepared },
       { phase: 'execute', prepared, args },
       { phase: 'render', prepared },
       { phase: 'write', prepared },
+      { phase: 'cleanup', prepared },
+      { phase: 'render', shortcut: 'help', args },
+      { phase: 'write', shortcut: 'version', args },
       { phase: 'external', prepared, args },
       { phase: 'external', args }
     ];
@@ -968,6 +973,8 @@ describe('createTerminalApp', () => {
       void registeredApp.tryWritePreparedOutput(prepared, { unsupported: true });
       // @ts-expect-error A command write failure requires the prepared command.
       void app.reportError(failure, { phase: 'write' });
+      // @ts-expect-error Shortcuts can fail only during rendering or writing.
+      void app.reportError(failure, { phase: 'acquire', shortcut: 'help', args });
 
       const preparation: Promise<never> = app.prepare(args);
 

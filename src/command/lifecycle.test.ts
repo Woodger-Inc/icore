@@ -22,6 +22,34 @@ type Bindings = {
 };
 
 describe('service execution', () => {
+  test('delivers validated repeated values and grouped flags to a service', async () => {
+    const events: string[] = [];
+    const watch = defineCommand({
+      path: ['watch'],
+      allowGroupedFlags: true,
+      options: {
+        all: { type: 'boolean', alias: 'a' },
+        verbose: { type: 'boolean', alias: 'v' },
+        id: { type: 'number', alias: 'i', multiple: true, required: true, integer: true }
+      },
+      async serve({ options }, scope) {
+        const ids: readonly number[] = options.id;
+
+        scope.defer(() => { events.push('closed'); });
+        if (options.all && options.verbose) {
+          events.push(ids.join(','));
+        }
+      }
+    });
+    const commands = createCommands([watch]);
+
+    await assert.rejects(commands.runFromArgs(['watch', '-av', '-i', '1', '--id=2.5'], undefined), {
+      code: 'INVALID_OPTION_TYPE'
+    });
+    await commands.runFromArgs(['watch', '-av', '--id=3', '-i', '2'], undefined);
+    assert.deepEqual(events, ['3,2', 'closed']);
+  });
+
   test('routes aliases, ordinary commands and services through one terminal registry', async () => {
     const events: string[] = [];
     let stop!: () => void;

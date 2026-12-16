@@ -1,19 +1,19 @@
 # icore
 
-[![npm version](https://img.shields.io/npm/v/icore.svg)](https://www.npmjs.com/package/icore)
-[![node](https://img.shields.io/node/v/icore.svg)](https://www.npmjs.com/package/icore)
-[![types](https://img.shields.io/npm/types/icore.svg)](https://www.npmjs.com/package/icore)
-[![license](https://img.shields.io/npm/l/icore.svg)](LICENSE)
+[![npm version](https://img.shields.io/npm/v/icore.svg?logo=npm&logoColor=white&color=CB3837)](https://www.npmjs.com/package/icore)
+[![Node.js version](https://img.shields.io/node/v/icore.svg?logo=nodedotjs&logoColor=white&color=339933)](https://www.npmjs.com/package/icore)
+[![TypeScript types](https://img.shields.io/npm/types/icore.svg?logo=typescript&logoColor=white&color=3178C6)](https://www.npmjs.com/package/icore)
+[![License](https://img.shields.io/npm/l/icore.svg?color=007EC6)](LICENSE)
 
-`icore` is a TypeScript library for building command-line interfaces in [Node.js®](https://nodejs.org/) applications. It helps an application define commands, parse arguments, run the selected command, and write text, table, JSON, or CSV output.
+`icore` is a TypeScript library for building command-line interfaces in [Node.js®](https://nodejs.org/) applications.
 
-`icore` selects the command, validates input, prepares the invocation, acquires context, runs the handler, delivers output and releases resources. The application supplies the business rules, resource factories, cleanup operations, help text and interactive behavior.
+The library selects the command, validates input, prepares the invocation, acquires context, runs the handler, delivers output and releases resources. The application supplies the business rules, resource factories, cleanup operations, help text and interactive behavior.
 
-Upgrading from 3.x? See the [4.0 migration guide](docs/migration-4.md).
+Upgrading from 3.x? See the [4.0 migration guide](docs/migration-4.md). For TypeScript projects on 4.0, check the [4.1 compatibility notes](docs/migration-4.md#upgrading-from-40-to-41).
 
 ## Installation
 
-Use Node.js 16.9.0 or later. The bundled type declarations use [`NoInfer`](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-4.html#the-noinfer-utility-type) and require TypeScript 5.4 or later.
+The bundled type declarations use [`NoInfer`](https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-4.html#the-noinfer-utility-type) and require TypeScript 5.4 or later.
 
 ```sh
 npm install icore
@@ -76,6 +76,15 @@ The `options` object describes arguments accepted after `hello`. The `handle` fu
 
 Put the complete command path first, as in `users get --id 42`. The registry selects the longest matching path or alias before parsing options. A failure belongs to that path. `app.run(args)` returns a process exit code after the final write and cleanup.
 
+```mermaid
+flowchart LR
+    prepare["Validate input<br/>and prepare the command"] --> context["Acquire context"]
+    context -->|handle| output["Write any output"]
+    context -->|serve| service["Wait for shutdown"]
+    output --> cleanup["Run cleanups<br/>in reverse order"]
+    service --> cleanup
+```
+
 ## Command lifecycle
 
 1. Use `createCommand.withTypes<Bindings>({ metadataRequired: true })` to bind the application context, result and metadata. Declare aliases in `define()` and register the returned descriptors with the same builder.
@@ -89,13 +98,47 @@ See the [complete example](docs/migration-4.md#managed-execution) for resource o
 
 For a custom host, use `commands.prepare(args)` followed by `commands.run(prepared, context)` on the same registry. A mixed registry requires a context valid for every possible handler. Narrow the prepared command with `isPreparedCommandName` to supply a route-specific context. The host owns output and context cleanup. Direct runners still await `serve` and release its resources.
 
+## Grouped flags and repeatable options
+
+Enable grouped flags on a command or service. Mark each string or number option that can take more than one value with `multiple: true`.
+
+```ts
+import { defineCommand } from 'icore';
+
+const list = defineCommand({
+  path: ['list'],
+  allowGroupedFlags: true,
+  options: {
+    all: { type: 'boolean', alias: 'a' },
+    brief: { type: 'boolean', alias: 'b' },
+    color: { type: 'boolean', alias: 'c' },
+    tag: { type: 'string', alias: 't', multiple: true, default: [] },
+    id: { type: 'number', multiple: true, integer: true, min: 1 }
+  },
+  handle({ options }) {
+    return JSON.stringify(options);
+  }
+});
+```
+
+`list -abc -t red --tag=blue -t red --id 7` enables all three flags. The handler receives `tag` as `['red', 'blue', 'red']` and `id` as `[7]`.
+
+- Grouping is off by default. With grouping enabled, each letter in `-abc` must name a boolean flag. An unknown alias or an option that takes a value invalidates the group. Repeating a flag or a single-value option raises `DUPLICATE_ARGUMENT`.
+- A value-taking option consumes the next argument even when it looks like a group. For example, `--tag -abc` supplies the string `-abc`. The `--` delimiter ends option parsing.
+- Each occurrence is validated separately. Read-only arrays preserve order and duplicates. A single occurrence produces a one-element array. Commas stay in the value.
+- An omitted optional list is `undefined` unless it has a default. Use `default: []` for an empty list or `required: true` without a default to require input. Explicit values replace the default and set the corresponding `provided` flag.
+
+When calling `parseArgv(args, schema, { allowGroupedFlags: true })` directly, pass the same schema to `parseOptions` for validation. `RawOptionValue` includes read-only arrays of raw occurrences. A missing value appears as `true` until validation rejects it.
+
+For manually supplied raw input, `parseOptions` accepts a single value or a nonempty array for a repeatable option. Omit the key to indicate absence. A repeatable default must be an array and may be empty.
+
 ## Output
 
 Use `createPresentation()` for JSON, table and CSV presentation results. The direct renderers `renderJson`, `renderTextTable` and `renderCsv` produce text. Await `createOutput()` writes when writing outside a handler. The application owns interactive progress, process signals and the content of each message.
 
 ## Errors
 
-`IcoreError` describes invalid command lines and invalid command definitions. Use `isIcoreError(...)` to inspect one and `isUsageError(...)` to identify errors caused by user input. For application-specific input rules, throw `CliUsageError`. The current error types and codes are defined in [the error source files](https://github.com/woodger/icore/tree/main/src/errors).
+`IcoreError` describes invalid command lines and invalid command definitions. Use `isIcoreError(...)` to inspect one and `isUsageError(...)` to identify errors caused by user input. For application-specific input rules, throw `CliUsageError`. The current error types and codes are defined in [the error source files](./src/errors).
 
 Release history is in [CHANGELOG.md](CHANGELOG.md). Design decisions are in [docs/roadmap.md](docs/roadmap.md).
 
