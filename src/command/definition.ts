@@ -121,10 +121,13 @@ type SnapshotSchema<T extends OptionsSchema> = {
   readonly [Name in keyof T]: SnapshotOption<T[Name]>;
 };
 
-/** An immutable descriptor that preserves inferred types and keeps command hooks private. */
+/**
+ * An immutable descriptor that preserves inferred types and keeps command hooks private.
+ * Once the context type is erased, no input is known to satisfy the handler.
+ */
 export type DefinedCommand<
   TSchema extends OptionsSchema = OptionsSchema,
-  TContext = unknown,
+  TContext = never,
   TResult = unknown,
   TPath extends CommandPath = CommandPath,
   TMetadata = unknown,
@@ -137,7 +140,8 @@ export type DefinedCommand<
   SnapshotPaths<TAliases>
 > & Metadata<TMetadata, TRequired> & {
   readonly [commandTypes]: {
-    context: TContext;
+    // The handler consumes context. Widening the descriptor must not relax its requirements.
+    context: (value: TContext) => void;
     result: TResult;
     payload: TPayload;
     aliases: SnapshotPaths<TAliases>;
@@ -145,7 +149,8 @@ export type DefinedCommand<
 };
 
 /** Application context required by the selected handler. */
-export type CommandContext<C extends DefinedCommand> = C[typeof commandTypes]['context'];
+export type CommandContext<C extends DefinedCommand> =
+  Parameters<C[typeof commandTypes]['context']>[0];
 /** The handler's result type after awaiting its return value. */
 export type CommandResult<C extends DefinedCommand> = Awaited<C[typeof commandTypes]['result']>;
 /** The payload that prepare supplies to the handler. */
@@ -185,9 +190,10 @@ export type CommandTypeBindings = {
 declare const boundTypes: unique symbol;
 
 /** A private brand ties the descriptor to its builder's type bindings. */
-export type BoundDefinition<T extends CommandTypeBindings> = DefinedCommand & {
-  readonly [boundTypes]: (bindings: T) => T;
-};
+export type BoundDefinition<T extends CommandTypeBindings> =
+  DefinedCommand<OptionsSchema, T['context']> & {
+    readonly [boundTypes]: (bindings: T) => T;
+  };
 
 /** A named type lets applications export commands in their own declaration files. */
 export type BoundCommandDefinition<

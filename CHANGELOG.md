@@ -475,7 +475,7 @@ See the [migration guide](docs/migration-4.md) for the new declaration and execu
 
 - Detailed changelog entries were not maintained for these releases.
 
-[Unreleased]: https://github.com/woodger/icore/commits/develop
+[Unreleased]: https://github.com/Woodger-Inc/icore/commits/develop
 [4.0.0]: https://www.npmjs.com/package/icore/v/4.0.0
 [3.0.2]: https://www.npmjs.com/package/icore/v/3.0.2
 [3.0.1]: https://www.npmjs.com/package/icore/v/3.0.1

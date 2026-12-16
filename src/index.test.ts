@@ -8,7 +8,8 @@ import {
   isPreparedCommandName,
   runCommand,
   runCommandFromRegistry,
-  runPreparedCommand
+  runPreparedCommand,
+  type DefinedCommand
 } from './index';
 
 // These exports test declaration generation for applications that publish their own commands.
@@ -50,6 +51,29 @@ describe('createCommand', () => {
     assert.equal(prepared.name, 'items list');
   });
 });
+
+function assertCommandContextTypes(): void {
+  const erased: DefinedCommand = list;
+
+  // @ts-expect-error An erased descriptor cannot prove that the handler accepts this context.
+  void runCommand(erased, ['ls'], {});
+
+  // @ts-expect-error A command requiring an id cannot be registered as accepting an optional id.
+  const optional: DefinedCommand<typeof list.options, { id?: string }, string> = list;
+  void optional;
+
+  const checked = list satisfies DefinedCommand;
+  const result: Promise<string> = runCommand(checked, ['ls'], { id: 'store' });
+  void result;
+
+  createTerminalApp({
+    commands: createCommands([checked]),
+    // @ts-expect-error Checking the descriptor with satisfies preserves the required id.
+    createContext: () => ({})
+  });
+}
+
+void assertCommandContextTypes;
 
 async function assertMixedRegistryTypes(): Promise<void> {
   const show = defineCommand({

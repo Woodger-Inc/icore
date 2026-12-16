@@ -17,7 +17,7 @@
   "homepage": "https://woodger.org/icore",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/woodger/icore.git"
+    "url": "git+https://github.com/Woodger-Inc/icore.git"
   },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

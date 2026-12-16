@@ -94,7 +94,7 @@ export type TerminalErrorPolicy<TPrepared> = {
 
 type TerminalCommandDefinition = DefinedCommand<
   OptionsSchema,
-  unknown,
+  never,
   TerminalCommandOutput | void | Promise<TerminalCommandOutput | void>
 >;
 
