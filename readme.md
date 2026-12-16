@@ -5,9 +5,9 @@
 [![types](https://img.shields.io/npm/types/icore.svg)](https://www.npmjs.com/package/icore)
 [![license](https://img.shields.io/npm/l/icore.svg)](LICENSE)
 
-`icore` is a TypeScript library for building command-line interfaces in [Node.js®](https://nodejs.org/) applications. It helps an application define commands, parse arguments, run the selected command, and write text, table, JSON, or CSV output.
+`icore` is a TypeScript library for building command-line interfaces in [Node.js®](https://nodejs.org/) applications.
 
-`icore` selects the command, validates input, prepares the invocation, acquires context, runs the handler, delivers output and releases resources. The application supplies the business rules, resource factories, cleanup operations, help text and interactive behavior.
+The library selects the command, validates input, prepares the invocation, acquires context, runs the handler, delivers output and releases resources. The application supplies the business rules, resource factories, cleanup operations, help text and interactive behavior.
 
 Upgrading from 3.x? See the [4.0 migration guide](docs/migration-4.md).
 
