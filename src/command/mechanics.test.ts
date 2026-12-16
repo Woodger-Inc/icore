@@ -368,6 +368,19 @@ describe('createCommands', () => {
 });
 
 describe('defineCommandRegistry', () => {
+  test('checks flag grouping and repetition before dispatch', () => {
+    const route = { path: ['list'] as const, handle() {} };
+    const options = { all: { type: 'boolean', multiple: true } } as const;
+
+    // @ts-expect-error String values must not silently change the command syntax.
+    const grouped = defineCommand({ ...route, options: {}, allowGroupedFlags: 'true' });
+    // @ts-expect-error A JavaScript caller can supply an invalid repeatable flag.
+    const repeated = defineCommand({ ...route, options });
+
+    assert.throws(() => defineCommandRegistry([grouped]), /allowGroupedFlags/);
+    assert.throws(() => defineCommandRegistry([repeated]), /Boolean option '--all'/);
+  });
+
   test('defines command names and checks registered names', () => {
     const command = defineCommand({
       path: ['users', 'get-accounts'],
@@ -2259,6 +2272,50 @@ describe('runCommand', () => {
 });
 
 describe('Commands', () => {
+  test('applies flag grouping only on the selected route and its aliases', async () => {
+    const options = {
+      all: { type: 'boolean', alias: 'a' },
+      brief: { type: 'boolean', alias: 'b' },
+      color: { type: 'boolean', alias: 'c' },
+      tag: { type: 'string', alias: 't', multiple: true }
+    } as const;
+    const parent = defineCommand({
+      path: ['items'],
+      options,
+      allowExtraPositionals: true,
+      handle({ positionals }) { return positionals; }
+    });
+    const list = defineCommand({
+      path: ['items', 'list'],
+      aliases: [['ls']],
+      options,
+      allowGroupedFlags: true,
+      prepare({ options, provided }) {
+        return { options, provided };
+      }
+    }, {
+      handle({ payload }) { return payload; }
+    });
+    const commands = createCommands([parent, list]);
+    const grouped = await commands.prepare(['ls', '-abc', '--tag=x', '-t', 'y']);
+    const separate = await commands.prepare([
+      'items', 'list', '-a', '-b', '-c', '-t', 'x', '-t', 'y'
+    ]);
+
+    assert.deepEqual(grouped.payload, separate.payload);
+    assert.deepEqual(grouped.payload, {
+      options: { all: true, brief: true, color: true, tag: ['x', 'y'] },
+      provided: { all: true, brief: true, color: true, tag: true }
+    });
+    assert.deepEqual(await commands.runFromArgs(['items', '-abc'], undefined), ['-abc']);
+    await assert.rejects(commands.prepare(['items', 'list', '-at']), {
+      code: 'UNEXPECTED_ARGUMENT'
+    });
+    await assert.rejects(commands.prepare(['ls', '--tag=x', '-t']), {
+      code: 'INVALID_OPTION_TYPE'
+    });
+  });
+
   test('never executes a parent when the selected child has a parsing error', async () => {
     const calls: string[] = [];
     const parent = defineCommand({

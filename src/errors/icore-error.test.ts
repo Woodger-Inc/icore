@@ -282,6 +282,7 @@ describe('isIcoreError', () => {
       ['EXPECTED_REQUIRED_ARGUMENT', { ...identity, reason: 'positional' }],
       ['INVALID_OPTION_TYPE', { ...identity, expected: 'maximum', value: 0 }],
       ['INVALID_OPTION_TYPE', { ...identity, expected: 'boolean', value: 0 }],
+      ['INVALID_OPTION_TYPE', { ...identity, expected: 'array', value: [] }],
       ['INVALID_OPTION_CHOICE', { ...identity, choices: [false], value: 0 }],
       ['UNEXPECTED_POSITIONAL', { ...unknown, positional: 'a', matchedPath: [null] }]
     ] as const) {
@@ -293,6 +294,7 @@ describe('isIcoreError', () => {
       ['DUPLICATE_ALIAS', { argument: '-v', alias: 1 }],
       ['INVALID_OPTION_DEFAULT', { ...identity, expected: 'choice', value: 1 }],
       ['INVALID_OPTION_DEFAULT', { ...identity, expected: 'integer', value: '1' }],
+      ['INVALID_OPTION_DEFAULT', { ...identity, expected: 'nonempty array', value: [] }],
       ['DUPLICATE_COMMAND', { command: null }]
     ] as const) {
       assert.equal(IcoreError.is(new ForeignBrandedIcoreError(code, 'definition', details)), false);

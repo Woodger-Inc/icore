@@ -52,7 +52,7 @@ type ExpectedRequiredArgumentDetails =
 
 type InvalidOptionTypeDetails = OptionIdentityDetails & (
   | {
-    expected: 'string' | 'boolean flag' | 'number';
+    expected: 'string' | 'boolean flag' | 'number' | 'nonempty array';
     value: unknown;
   }
   | {
@@ -73,7 +73,7 @@ type InvalidOptionTypeDetails = OptionIdentityDetails & (
 
 type InvalidOptionDefaultDetails = OptionIdentityDetails & (
   | {
-    expected: 'string' | 'boolean' | 'number';
+    expected: 'string' | 'boolean' | 'number' | 'array';
     value: unknown;
   }
   | {
@@ -350,8 +350,10 @@ function validDetails(code: IcoreErrorCode, input: unknown): boolean {
         case 'number':
         case 'string':
           return true;
+        case 'array':
         case 'boolean':
           return isDefault;
+        case 'nonempty array':
         case 'boolean flag':
           return !isDefault;
         case 'choice':

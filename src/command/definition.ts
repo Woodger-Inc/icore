@@ -5,6 +5,7 @@
  * package. The registry selects the command and controls the order of hook calls.
  */
 
+import type { ParseArgvOptions } from '../argv/parser';
 import type {
   InferOptions,
   InferProvidedOptions,
@@ -44,7 +45,7 @@ type Description<
   TSchema extends OptionsSchema,
   TPath extends CommandPath,
   TAliases extends readonly CommandPath[]
-> = {
+> = ParseArgvOptions & {
   readonly path: TPath;
   readonly aliases?: TAliases;
   readonly options: TSchema;
@@ -80,7 +81,7 @@ export type CommandSpec<
 };
 
 const specFields = [
-  'path', 'aliases', 'options', 'allowExtraPositionals', 'metadata', 'prepare'
+  'path', 'aliases', 'options', 'allowExtraPositionals', 'allowGroupedFlags', 'metadata', 'prepare'
 ] as const;
 
 /** The second argument refines invocation metadata and runs exactly one handler. */
@@ -112,9 +113,9 @@ type SnapshotPaths<T extends readonly CommandPath[]> = {
   readonly [Index in keyof T]: Readonly<T[Index]>;
 };
 
-/** The choices list is the only nested option value that gets its own copy. */
+/** Lists of choices and repeatable defaults belong to the descriptor. */
 type SnapshotOption<T> = T extends OptionDefinition ? {
-  readonly [Key in keyof T]: Key extends 'choices' ? Readonly<T[Key]> : T[Key];
+  readonly [Key in keyof T]: Key extends 'choices' | 'default' ? Readonly<T[Key]> : T[Key];
 } : never;
 
 type SnapshotSchema<T extends OptionsSchema> = {
@@ -287,14 +288,18 @@ function copyPath(path: unknown): CommandPath {
   return Object.freeze(words) as CommandPath;
 }
 
-/** Copies and freezes the schema, each option definition and each list of choices. */
+/** Copies and freezes each declaration and its lists without freezing caller-owned arrays. */
 function copySchema(options: OptionsSchema): OptionsSchema {
   return Object.freeze(Object.fromEntries(Object.entries(options).map(([name, option]) => {
     const choices = 'choices' in option && option.choices !== undefined
       ? { choices: Object.freeze([...option.choices]) }
       : {};
 
-    return [name, Object.freeze({ ...option, ...choices })];
+    const defaults = Array.isArray(option.default)
+      ? { default: Object.freeze(Array.from<unknown>(option.default)) }
+      : {};
+
+    return [name, Object.freeze({ ...option, ...choices, ...defaults })];
   }))) as OptionsSchema;
 }
 

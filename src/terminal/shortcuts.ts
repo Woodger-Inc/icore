@@ -5,7 +5,7 @@
  * preparation and resource acquisition.
  */
 
-import { validateAliases } from '../argv/parser';
+import { validateArgvSchema } from '../argv/parser';
 import type { DefinedCommand, Invocation } from '../command/mechanics';
 import { CliUsageError } from '../errors/cli-usage-error';
 import { parseOptionsSubsetDetailed } from '../options/parser';
@@ -47,7 +47,7 @@ export function shortcutOptions<C extends DefinedCommand>(
       }
     }
 
-    validateAliases({ ...command.options, ...schema });
+    validateArgvSchema({ ...command.options, ...schema }, command);
   }
 
   return schema;

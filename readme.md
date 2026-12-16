@@ -98,6 +98,40 @@ See the [complete example](docs/migration-4.md#managed-execution) for resource o
 
 For a custom host, use `commands.prepare(args)` followed by `commands.run(prepared, context)` on the same registry. A mixed registry requires a context valid for every possible handler. Narrow the prepared command with `isPreparedCommandName` to supply a route-specific context. The host owns output and context cleanup. Direct runners still await `serve` and release its resources.
 
+## Grouped flags and repeatable options
+
+Enable grouped flags on a command or service. Mark each string or number option that can take more than one value with `multiple: true`.
+
+```ts
+import { defineCommand } from 'icore';
+
+const list = defineCommand({
+  path: ['list'],
+  allowGroupedFlags: true,
+  options: {
+    all: { type: 'boolean', alias: 'a' },
+    brief: { type: 'boolean', alias: 'b' },
+    color: { type: 'boolean', alias: 'c' },
+    tag: { type: 'string', alias: 't', multiple: true, default: [] },
+    id: { type: 'number', multiple: true, integer: true, min: 1 }
+  },
+  handle({ options }) {
+    return JSON.stringify(options);
+  }
+});
+```
+
+`list -abc -t red --tag=blue -t red --id 7` enables all three flags. The handler receives `tag` as `['red', 'blue', 'red']` and `id` as `[7]`.
+
+- Grouping is off by default. With grouping enabled, each letter in `-abc` must name a boolean flag. An unknown alias or an option that takes a value invalidates the group. Repeating a flag or a single-value option raises `DUPLICATE_ARGUMENT`.
+- A value-taking option consumes the next argument even when it looks like a group. For example, `--tag -abc` supplies the string `-abc`. The `--` delimiter ends option parsing.
+- Each occurrence is validated separately. Read-only arrays preserve order and duplicates. A single occurrence produces a one-element array. Commas stay in the value.
+- An omitted optional list is `undefined` unless it has a default. Use `default: []` for an empty list or `required: true` without a default to require input. Explicit values replace the default and set the corresponding `provided` flag.
+
+When calling `parseArgv(args, schema, { allowGroupedFlags: true })` directly, pass the same schema to `parseOptions` for validation. `RawOptionValue` includes read-only arrays of raw occurrences. A missing value appears as `true` until validation rejects it.
+
+For manually supplied raw input, `parseOptions` accepts a single value or a nonempty array for a repeatable option. Omit the key to indicate absence. A repeatable default must be an array and may be empty.
+
 ## Output
 
 Use `createPresentation()` for JSON, table and CSV presentation results. The direct renderers `renderJson`, `renderTextTable` and `renderCsv` produce text. Await `createOutput()` writes when writing outside a handler. The application owns interactive progress, process signals and the content of each message.

@@ -6,10 +6,15 @@ import {
   createTerminalApp,
   defineCommand,
   isPreparedCommandName,
+  parseArgv,
+  parseOptions,
   runCommand,
   runCommandFromRegistry,
   runPreparedCommand,
-  type DefinedCommand
+  type DefinedCommand,
+  type ParseArgvOptions,
+  type ParsedArgv,
+  type RawOptionValue
 } from './index';
 
 // These exports test declaration generation for applications that publish their own commands.
@@ -166,3 +171,34 @@ function assertPreparedHookTypes(): void {
 }
 
 void assertPreparedHookTypes;
+
+function assertOptionTypes(multiple: boolean): void {
+  const settings: ParseArgvOptions = { allowGroupedFlags: true };
+  const schema = {
+    tag: { type: 'string', multiple: true },
+    id: { type: 'number', multiple, required: true }
+  } as const;
+  const parsed: ParsedArgv = parseArgv(['--tag=a', '--id=1'], schema, settings);
+  const raw: RawOptionValue | undefined = parsed.options['tag'];
+  const options = parseOptions(schema, parsed.options);
+
+  // @ts-expect-error Raw values may include an array of occurrences.
+  const scalar: string | boolean | undefined = raw;
+  // @ts-expect-error Optional lists can be absent.
+  const required: readonly string[] = options.tag;
+  // @ts-expect-error Validated lists cannot be modified.
+  options.tag?.push('b');
+  // @ts-expect-error A runtime setting can produce either a number or a list of numbers.
+  const single: number = options.id;
+  // @ts-expect-error The same setting may disable collection.
+  const listOnly: readonly number[] = options.id;
+  // @ts-expect-error Scalar options cannot have a list default.
+  parseOptions({ tag: { type: 'string', default: ['a'] } }, {});
+
+  void scalar;
+  void required;
+  void single;
+  void listOnly;
+}
+
+void assertOptionTypes;

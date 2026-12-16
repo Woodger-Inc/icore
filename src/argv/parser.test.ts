@@ -236,6 +236,108 @@ describe('parseArgv', () => {
     );
   });
 
+  describe('allowGroupedFlags', () => {
+    const schema = {
+      all: { type: 'boolean', alias: 'a' },
+      brief: { type: 'boolean', alias: 'b', syntax: 'flag' },
+      color: { type: 'boolean', alias: 'c' },
+      tag: { type: 'string', alias: 't', multiple: true },
+      limit: { type: 'number', alias: 'n' }
+    } as const;
+    const settings = { allowGroupedFlags: true };
+
+    test('requires explicit opt-in even when all aliases are known', () => {
+      assert.deepEqual(parseArgv(['-abc'], schema), { options: {}, positionals: ['-abc'] });
+      assert.deepEqual(
+        parseArgv(['-abc'], schema, settings),
+        parseArgv(['-a', '-b', '-c'], schema)
+      );
+    });
+
+    test('rejects non-boolean settings from JavaScript callers', () => {
+      // @ts-expect-error A truthy string must not change how positional data is interpreted.
+      assert.throws(() => parseArgv([], schema, { allowGroupedFlags: 'false' }), TypeError);
+    });
+
+    test('rejects an entire group with an unknown or value-taking alias', () => {
+      for (const arg of ['-abx', '-Ab', '-at', '-na']) {
+        assert.throws(() => parseArgv([arg], schema, settings), (error) =>
+          IcoreError.is(error, 'UNEXPECTED_ARGUMENT') && error.details.argument === arg);
+      }
+
+      assert.throws(() => parseArgv(['-abx'], schema, settings), /Unknown flag '-x'/);
+      assert.throws(() => parseArgv(['-at'], schema, settings), /'-t' requires a value/);
+    });
+
+    test('reports duplicates by canonical name across all flag spellings', () => {
+      for (const args of [['-aa'], ['-ab', '-a'], ['--all', '-ab'], ['-ab', '--no-all']]) {
+        assert.throws(() => parseArgv(args, schema, settings), (error) =>
+          IcoreError.is(error, 'DUPLICATE_ARGUMENT') && error.details.option === 'all');
+      }
+    });
+
+    test('preserves values, unsupported short forms and positionals after the delimiter', () => {
+      const args = ['--tag', '-abc', '-t', '-ab', '-n', '-1', '-n10', '-x', '--', '-abc'];
+
+      assert.deepEqual(parseArgv(args, schema, settings), {
+        options: { tag: ['-abc', '-ab'], limit: '-1' },
+        positionals: ['-n10', '-x', '-abc']
+      });
+    });
+  });
+
+  test('collects repeatable values by canonical name in input order', () => {
+    const schema = {
+      tag: { type: 'string', alias: 't', multiple: true },
+      id: { type: 'number', alias: 'i', multiple: true }
+    } as const;
+    const args = ['--tag=one', '-i', '3', '-t', 'two,three', '--tag', 'one'];
+    const { options } = parseArgv(args, schema);
+
+    assert.deepEqual(options, { tag: ['one', 'two,three', 'one'], id: ['3'] });
+    assert.ok(Object.isFrozen(options['tag']));
+    assert.ok(Object.isFrozen(options['id']));
+  });
+
+  test('rejects invalid multiple settings even without a short alias', () => {
+    const flag = { all: { type: 'boolean', multiple: true } } as const;
+    const text = { tag: { type: 'string', multiple: 'false' } } as const;
+
+    // @ts-expect-error A boolean flag has no list of values.
+    assert.throws(() => parseArgv([], flag), /Boolean option '--all'/);
+    // @ts-expect-error A truthy string must not enable collection.
+    assert.throws(() => parseArgv([], text), TypeError);
+  });
+
+  test('retains a missing value for validation and respects the delimiter', () => {
+    const schema = { tag: { type: 'string', alias: 't', multiple: true } } as const;
+
+    assert.deepEqual(parseArgv(['-t', 'one', '--tag', '--', '-t'], schema), {
+      options: { tag: ['one', true] },
+      positionals: ['-t']
+    });
+    assert.deepEqual(parseArgv(['-t'], schema).options, { tag: [true] });
+  });
+
+  test('collects repeated prototype-key options without inheriting definitions', () => {
+    const parsed = parseArgv(['-p', 'one', '--__proto__=two'], {
+      ['__proto__']: { type: 'string', multiple: true, alias: 'p' }
+    });
+
+    assert.deepEqual(parsed.options, { ['__proto__']: ['one', 'two'] });
+    assert.equal(Object.getPrototypeOf(parsed.options), Object.prototype);
+  });
+
+  test('rejects duplicate scalar values even when other options are repeatable', () => {
+    const schema = {
+      tag: { type: 'string', multiple: true },
+      limit: { type: 'number', alias: 'n', multiple: false }
+    } as const;
+
+    assert.throws(() => parseArgv(['-n', '1', '--tag=x', '--limit=2'], schema), (error) =>
+      IcoreError.is(error, 'DUPLICATE_ARGUMENT') && error.details.option === 'limit');
+  });
+
   test('keeps short arguments after terminator as positionals', () => {
     assert.deepStrictEqual(
       parseArgv([

@@ -99,7 +99,8 @@ export function parseCommandArgs<C extends DefinedCommand>(
   const route = findMatchingRoute(routes, args);
 
   if (route) {
-    const argv = parseArgv(args, { ...route.command.options, ...shortcuts });
+    const schema = { ...route.command.options, ...shortcuts };
+    const argv = parseArgv(args, schema, route.command);
 
     if (!hasPathPrefix(argv.positionals, route.matchedPath)) {
       throw createUnknownCommandError(argv.positionals);

@@ -4,7 +4,7 @@
  * execution, resource cleanup and output delivery.
  */
 
-import { validateAliases } from '../argv/parser';
+import { validateArgvSchema } from '../argv/parser';
 import { IcoreError } from '../errors/icore-error';
 import { parseOptionsDetailed } from '../options/parser';
 import type { OptionsSchema } from '../options/schema';
@@ -127,7 +127,7 @@ const preparedOwners = new WeakMap<object, object>();
 const requiresMetadata = new WeakSet<DefinedCommand>();
 
 /**
- * Checks descriptors, short aliases and path uniqueness. Later changes to the input list leave the
+ * Checks descriptors, option syntax and path uniqueness. Later changes to the input list leave the
  * set of registered commands unchanged.
  */
 export function defineCommandRegistry<const T extends readonly DefinedCommand[]>(
@@ -135,7 +135,7 @@ export function defineCommandRegistry<const T extends readonly DefinedCommand[]>
 ): CommandRegistry<T> {
   for (const command of commands) {
     commandHooks(command);
-    validateAliases(command.options);
+    validateArgvSchema(command.options, command);
   }
 
   const registry = Object.freeze({

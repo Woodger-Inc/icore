@@ -10,8 +10,15 @@ Version boundaries from `1.0.12` through `1.0.19` were checked against npm `gitH
 
 ## [Unreleased]
 
+### Added
+
+- Enable grouped short boolean flags with `allowGroupedFlags: true` on a command, a service or the third argument to `parseArgv`. Grouping is off by default.
+- Collect repeated string and number options with `multiple: true`. Short and long forms share a read-only array. Each value is validated in input order.
+
 ### Changed
 
+- **Breaking TypeScript change.** `RawOptionValue` now includes `readonly (string | boolean)[]`. Update wrappers around `parseArgv` and `parseOptionsSubsetDetailed` that assume scalar values. Narrow `StringOption` and `NumberOption` by `multiple` before using their defaults. See [grouped flags and repeatable options](readme.md#grouped-flags-and-repeatable-options).
+- Error handlers that switch on `details.expected` should handle `'nonempty array'` for `INVALID_OPTION_TYPE` and `'array'` for `INVALID_OPTION_DEFAULT`.
 - Updated FWA to 2.2.0 and Oxlint to 1.98.0.
 
 ## [4.0.0] - 2026-12-12
