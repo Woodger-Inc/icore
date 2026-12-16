@@ -38,8 +38,8 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
-    "fwa": "^2.1.6",
-    "oxlint": "^1.97.0",
+    "fwa": "^2.2.0",
+    "oxlint": "^1.98.0",
     "oxlint-tsgolint": "^7.0.2009",
     "typescript": "^7.0.2"
   }

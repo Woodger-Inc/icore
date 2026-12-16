@@ -48,7 +48,7 @@ export {
 
 declare const registryBrand: unique symbol;
 declare class PreparationIdentity {
-  private readonly prepared: void;
+  private prepared(): void;
 }
 
 /** Registered commands and their canonical names in registration order. */

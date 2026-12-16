@@ -100,9 +100,9 @@ export type CommandBehavior<
   ) => M | Promise<M>;
 };
 
-// Object spread and mapped types drop the private field.
+// Object spread and mapped types drop the private marker.
 declare class CommandIdentity {
-  private readonly defined: void;
+  private defined(): void;
 }
 
 declare const commandTypes: unique symbol;

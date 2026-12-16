@@ -10,6 +10,10 @@ Version boundaries from `1.0.12` through `1.0.19` were checked against npm `gitH
 
 ## [Unreleased]
 
+### Changed
+
+- Updated FWA to 2.2.0 and Oxlint to 1.98.0.
+
 ## [4.0.0] - 2026-12-12
 
 See the [migration guide](docs/migration-4.md) for the new declaration and execution contracts.
