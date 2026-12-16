@@ -91,206 +91,184 @@ Commands and long-running services share one registry. Enabled help and version 
 
 ## API Reference
 
-Import functions, classes and types from `icore`. The signatures below omit generic parameters for readability. Examples with top-level `await` use ES modules. The [package entry point](./src/index.ts) lists all public exports.
+Start with the five calls below to follow the [Quick Start](#quick-start) from the declaration of `hello` to its exit code.
 
-| Section | Entry points | Further reading |
-| --- | --- | --- |
-| [Command definition](#command-definition) | `createCommand`, `defineCommand` | [Command lifecycle](https://woodger.org/icore/reference/command-lifecycle) |
-| [Command registry](#command-registry) | `createCommands`, `defineCommandRegistry`, `runCommand` | [Command resolution](https://woodger.org/icore/reference/command-resolution) |
-| [Terminal application](#terminal-application) | `createTerminalApp`, `app.run` | [Terminal app example](https://woodger.org/icore/examples/terminal-app) |
-| [Option schemas](#option-schemas) | `StringOption`, `NumberOption`, `BooleanOption`, `mergeOptionsSchema` | [Option schemas](https://woodger.org/icore/reference/option-schemas) |
-| [Resource management](#resource-management) | `createContext`, `scope.defer` | [Custom command flow](https://woodger.org/icore/examples/custom-command-flow) |
-| [Argument parsing](#argument-parsing) | `parseArgv`, `parseOptions` | [CLI argument syntax](https://woodger.org/icore/reference/cli-argument-syntax) |
-| [Presentation](#presentation) | `createPresentation`, `renderPresentationResult` | [Presentation primitives](https://woodger.org/icore/reference/presentation-primitives) |
-| [Output](#output) | `createOutput`, `TextWriter` | [Output writers](https://woodger.org/icore/reference/output-writers) |
-| [Errors](#errors) | `IcoreError`, `CliUsageError`, `TerminalErrorPolicy` | [Error codes and details](./src/errors) |
+| Call | What it does |
+| --- | --- |
+| [`const command = createCommand()`](#createcommand) | Creates the builder you use to declare commands. |
+| [`const hello = command.define(definition)`](#commanddefinedefinition) | Describes what `hello` accepts and what it does. |
+| [`const commands = command.registry([hello])`](#commandregistrydefinitions) | Collects the commands the user can invoke. |
+| [`const app = createTerminalApp({ commands })`](#createterminalappoptions) | Connects the registry to the terminal. |
+| [`await app.run(args)`](#apprunargs) | Parses the arguments, calls the handler, writes the result and returns an exit code. |
+
+- **Configure a command** · [Options](#option-schemas) · [Grouped flags and repeatable options](#grouped-flags-and-repeatable-options) · [Help and version](#help-and-version)
+- **Run application code** · [Prepare input](#commanddefinespec-behavior) · [Open and close resources](#resource-management) · [Run a service](#serveinput-scope)
+- **Control terminal output** · [Presentation](#presentation) · [Output](#output) · [Errors](#errors)
+- **Use individual parts** · [Run commands directly](#direct-execution) · [Standalone functions](#standalone-functions) · [Parse arguments](#argument-parsing) · [TypeScript types](#typescript-types)
 
 ### Command definition
 
 #### `createCommand()`
 
-Returns a `Command` with three methods. `command.define`, `command.registry` and `command.run` expose the standalone functions `defineCommand`, `createCommands` and `runCommand`.
+Returns a `Command` builder. If your commands share dependencies, see [`createCommand.withTypes`](#resource-management).
 
-#### `createCommand.withTypes<Bindings>(options?)`
-
-Returns a `BoundCommand` that shares application types across definitions. Its `registry` and `run` methods accept only descriptors created by that builder. Use `BoundCommandDefinition` when exporting a typed descriptor in a declaration file.
-
-| `CommandTypeBindings` field | Meaning |
-| --- | --- |
-| `context` | Dependencies available to the handler. |
-| `result` | Allowed handler result. Include `undefined` for services. |
-| `metadata` | Application data used to acquire context for a command. |
-| `metadataRequired` | Optional marker. Pass `{ metadataRequired: true }` to `withTypes` to require metadata at definition and after preparation. |
-
-#### `command.define(definition)` and `command.define(spec, behavior)`
-
-Both forms return an immutable `DefinedCommand`. Register the original descriptor. Copying its fields loses the identity that connects it to its handlers.
-
-| Field | Type | Requirement or default |
-| --- | --- | --- |
-| `path` | `CommandPath` | Required. One or more words without whitespace or a leading `-`. |
-| `aliases` | `readonly CommandPath[]` | No aliases. Each alias is a complete path. |
-| `options` | `OptionsSchema` | Required. Use `{}` for a command without options. |
-| `allowExtraPositionals` | `boolean` | `false`. Enable to accept positional arguments after the path. |
-| `allowGroupedFlags` | `boolean` | `false`. Enable [short flag groups](#grouped-flags-and-repeatable-options) such as `-abc`. |
-| `metadata` | Application-defined | Optional unless the builder requires it. |
-
-For a direct command, add exactly one handler to the fields above to form a `CommandDefinition`.
-
-- `handle(input)` returns a result or a promise. The [terminal](#terminal-application) delivers the result.
-- `serve(input, scope)` returns a `Promise<void>` that stays pending until the service stops. The service manages its own output and shutdown.
-
-For a prepared command, split the definition into two arguments.
-
-1. `spec` (`CommandSpec`) contains the fields above and `prepare(input)`. Return the payload directly or in a promise.
-2. `behavior` (`CommandBehavior`) contains one handler and an optional `resolveMetadata(payload, metadata)`. Both infer the payload from `prepare` regardless of their declaration order. The terminal awaits the resolved metadata before creating context.
+The snippets from here through [`app.run`](#apprunargs) form one ES module, a simplified version of the `hello` CLI.
 
 ```ts
-import { createCommands, defineCommand } from 'icore';
+import { createCommand, createTerminalApp } from 'icore';
 
-const show = defineCommand({
-  path: ['users', 'show'],
-  aliases: [['user']],
-  options: { id: { type: 'number', integer: true, min: 1, required: true } },
-  prepare({ options }) {
-    return { userId: options.id };
-  }
-}, {
-  handle({ payload }) {
-    return `User ${payload.userId}\n`;
-  },
-  resolveMetadata(payload) {
-    return { key: `users/${payload.userId}` };
-  }
-});
-
-const commands = createCommands([show]);
-const prepared = await commands.prepare(['user', '--id', '42']);
-const result = await commands.run(prepared, undefined);
-
-process.stdout.write(result); // User 42
+const command = createCommand();
 ```
 
-| Input field | Available to | Value |
-| --- | --- | --- |
-| `options` | `prepare`, `handle`, `serve` | Validated values, including defaults. |
-| `provided` | `prepare`, `handle`, `serve` | One boolean per option, true only for explicit input. |
-| `positionals` | `prepare`, `handle`, `serve` | Arguments remaining after the matched path and options. |
-| `payload` | `handle`, `serve` | Awaited preparation result, or `undefined` for a direct command. |
-| `context` | `handle`, `serve` | Dependencies supplied by the terminal or the caller. |
+#### `command.define(definition)`
 
-`PreparedCommandInput` describes the first three fields. `CommandInput` adds the last two. Use `CommandPayload<C>`, `CommandContext<C>` and `CommandResult<C>` to extract the payload, context and awaited result types from a descriptor.
+Declares one command. The `definition` object needs a path, an option schema and exactly one handler. Use `handle` for a command that returns a result or [`serve`](#serveinput-scope) for a service that waits for shutdown.
+
+```ts
+const hello = command.define({
+  path: ['hello'],
+  options: { name: { type: 'string', default: 'world' } },
+  handle({ options }) {
+    return `Hello, ${options.name}!\n`;
+  }
+});
+```
+
+**Returns** a `DefinedCommand`. Pass this object directly to `command.registry`. A copy made with object spread loses the link to the handler.
+
+| Field | Example | Meaning |
+| --- | --- | --- |
+| `path` | `['users', 'show']` | Required. Each word in `users show` is a separate string. Words cannot contain whitespace or start with `-`. |
+| `options` | `{ name: { type: 'string' } }` | Required. Declares [accepted options](#option-schemas). Use `{}` for none. |
+| `aliases` | `[['user'], ['u', 'show']]` | Optional alternative paths for the same command. |
+| `allowExtraPositionals` | `true` | Accepts extra words after the path. Defaults to `false`. |
+| `allowGroupedFlags` | `true` | Accepts [groups such as `-abc`](#grouped-flags-and-repeatable-options). Defaults to `false`. |
+| `metadata` | `{ file: 'package.json' }` | Optional data for [context creation](#resource-management). A typed builder can require it. |
+
+#### `handle(input)`
+
+Receives validated input. Return text, a [presentation result](#presentation), an async iterable of strings or nothing. The terminal awaits promises and writes text exactly as returned. Include `\n` when you want a line break.
+
+The `name` option above has a default. Use `input.provided` when it matters whether the user typed the value.
+
+| Invocation | `input.options.name` | `input.provided.name` | Output |
+| --- | --- | --- | --- |
+| `hello` | `'world'` | `false` | `Hello, world!` |
+| `hello --name world` | `'world'` | `true` | `Hello, world!` |
+| `hello --name Alice` | `'Alice'` | `true` | `Hello, Alice!` |
+
+- `input.positionals` contains words left after the path and options.
+- `input.payload` holds the value returned by [`prepare`](#commanddefinespec-behavior), if supplied.
+- `input.context` holds the dependencies supplied by [`createContext`](#resource-management) or a [direct caller](#direct-execution).
+
+#### `serve(input, scope)`
+
+Use `async serve` instead of `handle` for a long-running service. It receives the same input and a [cleanup scope](#scopedefercleanup). Keep its `Promise<void>` pending until shutdown. The service controls its output and process signals.
 
 ### Command registry
 
 #### `command.registry(definitions)`
 
-`createCommands(definitions)` returns the same `Commands` interface. Pass a list of descriptors with unique paths and aliases. Read `commands.definitions` and `commands.names` in registration order.
+Accepts an array of commands and services. Returns a `Commands` object for [`createTerminalApp`](#createterminalappoptions). Each path and alias must be unique.
 
-`commands.registry` is the underlying `CommandRegistry` with read-only `commands` and `commandNames` fields. Use `defineCommandRegistry(definitions)` to create one directly for the standalone functions below.
+```ts
+const commands = command.registry([hello]);
+```
 
-| Method | Standalone function | Returns |
-| --- | --- | --- |
-| `commands.resolve(positionals)` | `resolveCommand(registry, positionals)` | `ResolvedCommand` from previously parsed positionals. |
-| `commands.resolveFromArgs(args)` | `resolveCommandFromArgs(registry, args)` | `ResolvedCommand` after parsing arguments, before value validation and hooks. |
-| `commands.prepare(args)` | `prepareCommandFromArgs(registry, args)` | `Promise<PreparedCommand>` after validation, preparation and metadata resolution. |
-| `commands.run(prepared, context)` | `runPreparedCommand(registry, prepared, context)` | `Promise<CommandResult>` without parsing again. |
-| `commands.runFromArgs(args, context)` | `runCommandFromRegistry(registry, args, context)` | `Promise<CommandResult>` after preparation and execution. |
+- `commands.definitions` lists the original commands in registration order.
+- `commands.names` lists canonical names, here `['hello']`. Path words are joined by spaces. Aliases are excluded.
 
-A `ResolvedCommand` contains `command`, canonical `path`, space-separated `name`, actual `matchedPath` and remaining `positionals`. In the [example above](#command-definition), `name` is `'users show'` and `matchedPath` is `['user']`. `CommandName<C>` covers canonical names and `CommandAcceptedPath<C>` includes aliases.
-
-A `PreparedRoute` adds `options`, `provided`, `payload` and `metadata`. `PreparedCommand` is the union of those routes. Pass the original prepared object back to the registry that issued it. Copies and objects from another registry are rejected.
-
-- `isCommandName(registry, value)` checks a canonical name.
-- `isPreparedCommandName(prepared, name)` narrows a prepared route by its canonical name, even when invoked through an alias. Until narrowed, `SharedCommandContext` must satisfy every possible handler.
-
-#### `command.run(definition, args, context)`
-
-`runCommand(definition, args, context)` runs a single descriptor and returns a `Promise<CommandResult>`. Include the command path in `args` and pass `undefined` when no context is needed.
-
-All direct runners reject on failure. The caller supplies the context, delivers the result and releases the context. The runner still awaits `serve` and releases service resources. See [two-phase execution](https://woodger.org/icore/reference/two-phase-primitives) when the host needs to inspect a command before creating its context.
+The registry selects the longest matching path. If you register both `users` and `users show`, a missing option on `users show` produces an error for that command. See [command resolution](https://woodger.org/icore/reference/command-resolution).
 
 ### Terminal application
 
 #### `createTerminalApp(options)`
 
-Returns a `TerminalApp` with read-only `commands`, `presentation` and `output` properties.
+Creates a `TerminalApp`. The only required field for `hello` is `commands`. Add callbacks and adapters as needed.
 
-| `TerminalAppOptions` field | Type or return value | Requirement or default |
+```ts
+const app = createTerminalApp({
+  commands,
+  shortcuts: {
+    help: () => 'Usage: hello [--name NAME]\n',
+    version: () => '1.0.0\n'
+  }
+});
+```
+
+| Field | When to set it | Default |
 | --- | --- | --- |
-| `commands` | `Commands` | Required. One registry for commands and services. |
-| `createContext(prepared, scope)` | Shared context or a promise | Required when the handlers' shared context excludes `undefined`. |
-| `shortcuts` | `TerminalShortcuts` | Disabled. Enable each shortcut by supplying its handler. |
-| `presentation` | `Presentation` | `createPresentation()` |
-| `output` | `Output` | `createOutput()` |
-| `resolveFormat(prepared)` | `PresentationFormat` or `undefined` | Uses a recognized `prepared.options.format`, otherwise the renderer's default. |
-| `errorPolicy` | `TerminalErrorPolicy` | Writes a diagnostic to stderr and returns exit code `1`. |
+| `commands` | Always pass the registry. | Required |
+| `createContext(prepared, scope)` | Supply [dependencies](#resource-management) to the handler. | Required if the shared context cannot be `undefined` |
+| `shortcuts` | Respond to [help and version](#help-and-version) requests. | Disabled |
+| `presentation` | Supply a [presentation](#presentation) object. | `createPresentation()` |
+| `resolveFormat(prepared)` | Choose a format for a presentation result. | A supported `options.format`, otherwise `'table'` |
+| `output` | Redirect [stdout or stderr](#output). | `createOutput()` |
+| `errorPolicy` | Customize [diagnostics and exit codes](#errors). | Error message on stderr and exit code `1` |
 
-Each shortcut returns text or a promise of text. Enabling a shortcut reserves both flag names. A command schema that conflicts with a shortcut fails at app creation. Requesting help and version together is an error.
-
-| Shortcut | Flags | Input |
-| --- | --- | --- |
-| `help({ path, command })` | `-h`, `--help` | The requested path, including any alias. `command` is `undefined` for root or group help. |
-| `version()` | `-v`, `--version` | No arguments. |
+The app exposes `app.commands`, `app.presentation` and `app.output` as read-only properties.
 
 #### `app.run(args)`
 
-Accepts a `readonly string[]` starting with the command path or a shortcut. Returns a `Promise<number>` with exit code `0` on success or the code selected by the [error policy](#errors) after cleanup. A failed diagnostic write rejects the promise.
+- `args` (read-only string array) starts with the command path or a shortcut. In Node.js, pass `process.argv.slice(2)` once in your entry point.
+- **Returns** a `Promise<number>`. Success produces `0`. On failure, the terminal finishes cleanup, writes a diagnostic and returns the configured error code. A failed diagnostic write rejects the promise.
 
-A `handle` result for the terminal must be text, an `AsyncIterable<string>`, a `PresentationResult` or no output (`undefined`). `isTerminalCommandOutput(value)` checks the shape of this `TerminalCommandOutput`. The writer checks streamed chunks as they arrive.
+```ts
+process.exitCode = await app.run(['hello', '--name', 'Alice']);
+```
 
-| Other methods | Returns | Behavior |
-| --- | --- | --- |
-| `app.prepare(args)` | `Promise<PreparedCommand>` | Validates and prepares without acquiring context. Rejects shortcuts and invalid input. |
-| `app.runPrepared(prepared)` | `Promise<number>` | Acquires context, executes, delivers output and cleans up without parsing again. |
-| `app.writePreparedOutput(prepared, output)` | `Promise<void>` | Delivers an existing result. Rejects with the original error. |
-| `app.tryWritePreparedOutput(prepared, output)` | `Promise<TerminalOutputAttempt>` | Returns `{ ok: true }` or `{ ok: false, phase, error }`. The phase is `render` or `write`. |
-| `app.reportError(error, context?)` | `Promise<number>` | Writes a diagnostic and returns the exit code. The default phase is `external`. |
+The terminal writes `Hello, Alice!` followed by a newline. The promise resolves to `0`.
 
-Both output methods bypass the error policy and never rerun the handler. A write failure can occur after some text has reached stdout.
+#### Help and version
+
+Each enabled shortcut reserves its long and short names. Its callback returns text or a promise of text. The terminal skips `prepare`, `createContext` and the command handler.
+
+- `shortcuts.help({ path, command })` handles `--help` and `-h`. The path preserves the alias the user typed. Root and group help receive `command: undefined`.
+- `shortcuts.version()` handles `--version` and `-v`.
+
+A conflicting command option fails at startup. Requesting both shortcuts in one invocation is an error. See the [terminal app example](https://woodger.org/icore/examples/terminal-app).
 
 ### Option schemas
 
-An `OptionsSchema` maps long option names without the `--` prefix to an `OptionDefinition`. Use one of the three types below. A missing optional value is `undefined` unless the option declares a default.
+Each key in `definition.options` names a long option. For example, `limit: { type: 'number', alias: 'n' }` accepts both `--limit 10` and `-n 10`. The handler reads the number `10` from `input.options.limit`.
 
-| Field | Type | Requirement or default |
+| Field | Meaning | Default |
 | --- | --- | --- |
-| `type` | `'string'`, `'number'` or `'boolean'` | Required. Determines validation and the resulting value. |
-| `alias` | `string` | Optional. One unique, case-sensitive ASCII letter without `-`. |
-| `required` | `boolean` | `false`. When true, omission fails unless a default is available. |
-| `default` | Option value | Optional. Validated when used. Use an array for repeatable options. |
-| `multiple` | `boolean` | `false`. Only strings and numbers support `true`. |
+| `type` | `'string'`, `'number'` or `'boolean'` | Required |
+| `alias` | One unique, case-sensitive ASCII letter without `-` | None |
+| `required` | Reject omission unless a default is available | `false` |
+| `default` | Value to validate and use when omitted | `undefined` |
+| `multiple` | Collect a read-only array of strings or numbers | `false` |
 
 #### `StringOption`
 
-`type: 'string'` accepts nonblank text and preserves whitespace. Optional `choices: readonly string[]` restricts values to exact, case-sensitive matches.
+`{ type: 'string', choices: ['red', 'blue'] }` accepts `red` or `blue`. Omit `choices` to accept any nonblank string. Whitespace is preserved and matching is case-sensitive.
 
 #### `NumberOption`
 
-`type: 'number'` accepts finite decimal numbers with an optional leading minus. Exponents, a leading plus and redundant leading zeros are invalid.
+`{ type: 'number', integer: true, min: 1, max: 100 }` accepts integers from `1` through `100`.
 
-| Field | Type | Default |
-| --- | --- | --- |
-| `integer` | `boolean` | `false`. When true, requires a safe integer with no nonzero fractional digits. |
-| `min`, `max` | `number` | No bounds. Both limits are inclusive. |
-| `choices` | `readonly number[]` | No restriction to a list. |
+- By default, finite decimal numbers can include a leading minus and a fractional part. A leading plus, redundant leading zeros and exponents are invalid.
+- `integer: true` requires a safe integer with no nonzero fractional digits.
+- `min` and `max` set inclusive bounds. `choices` restricts the value to a list of numbers.
 
 #### `BooleanOption`
 
-`type: 'boolean'` accepts `--color` for `true` and `--no-color` for `false`. Set `syntax: 'flag'` to allow only a positive flag. Explicit text such as `--color=false` is invalid.
+With `color: { type: 'boolean' }`, `--color` means `true`, `--no-color` means `false` and omission gives `undefined`. Set `syntax: 'flag'` to allow only the positive form. Explicit values such as `--color=false` are invalid.
 
 #### `mergeOptionsSchema(schema, ...schemas)`
 
-Returns a new schema. The last definition of a repeated name replaces the entire earlier definition. `MergeOptionsSchemas` computes the merged type. Use `InferOptions` for validated values and `InferProvidedOptions` for presence flags. Preserve literal `choices` with `as const` to narrow the value type.
+Combines [option schemas](https://woodger.org/icore/reference/option-schemas) into a new object. The last definition of each name replaces the entire earlier definition. For example, `mergeOptionsSchema(options, presentationFormatOptions)` adds [`--format`](#presentation) to a command.
 
 #### Grouped flags and repeatable options
 
-Enable grouped flags on a command or service. Mark each string or number option that can take more than one value with `multiple: true`.
+Set `allowGroupedFlags` on the command. Set `multiple` on each string or number option that can occur more than once.
 
 ```ts
-import { createCommands, createTerminalApp, defineCommand } from 'icore';
+import { createCommand, createTerminalApp } from 'icore';
 
-const list = defineCommand({
+const command = createCommand();
+const list = command.define({
   path: ['list'],
   allowGroupedFlags: true,
   options: {
@@ -305,22 +283,70 @@ const list = defineCommand({
   }
 });
 
-const app = createTerminalApp({ commands: createCommands([list]) });
+const app = createTerminalApp({ commands: command.registry([list]) });
 process.exitCode = await app.run(process.argv.slice(2));
 ```
 
-`list -abc -t red --tag=blue -t red --id 7` enables all three flags. The handler receives `tag` as `['red', 'blue', 'red']` and `id` as `[7]`.
+For `list -abc -t red --tag=blue -t red --id 7` the handler receives these values.
 
-- Grouping is off by default. With grouping enabled, each letter in `-abc` must name a boolean flag. An unknown alias or an option that takes a value invalidates the group. Repeating a flag or a single-value option raises `DUPLICATE_ARGUMENT`.
-- A value-taking option consumes the next argument even when it looks like a group. For example, `--tag -abc` supplies the string `-abc`. The `--` delimiter ends option parsing.
-- Each occurrence is validated separately. Read-only arrays preserve order and duplicates. A single occurrence produces a one-element array. Commas stay in the value.
-- An omitted optional list is `undefined` unless it has a default. Use `default: []` for an empty list or `required: true` without a default to require input. Explicit values replace the default and set the corresponding `provided` flag.
+| Arguments | Handler input |
+| --- | --- |
+| `-abc` | `all`, `brief` and `color` are `true`. |
+| `-t red --tag=blue -t red` | `tag` is `['red', 'blue', 'red']`. Order and duplicates are preserved. |
+| `--id 7` | `id` is `[7]`, even for one occurrence. |
+
+Every letter in a group must name a boolean flag. Repeating a flag or single-value option raises `DUPLICATE_ARGUMENT`. A value-taking option consumes its next token, so `--tag -abc` supplies one tag named `-abc`.
+
+Each occurrence contributes one value. Commas stay in the value. An explicit list replaces the whole default array. With no arguments, `list` gets `tag: []` and `id: undefined`.
+
+### Preparing input
+
+#### `command.define(spec, behavior)`
+
+Use this form to turn CLI values into application input **before opening resources**. If `prepare` throws, the terminal skips `createContext` and the handler.
+
+- `spec` contains the [command fields](#commanddefinedefinition) and `prepare({ options, provided, positionals })`. The terminal awaits the result of `prepare` and passes it to the handler as `input.payload`.
+- `behavior` contains `handle` or `serve`. Both receive the prepared payload alongside the original validated options.
+
+```ts
+import { createCommand, createTerminalApp } from 'icore';
+
+const command = createCommand();
+const greet = command.define({
+  path: ['greet'],
+  options: { name: { type: 'string', multiple: true, required: true } },
+  prepare({ options }) {
+    return options.name.join(' and ');
+  }
+}, {
+  handle({ payload }) {
+    return `Hello, ${payload}!\n`;
+  }
+});
+
+const app = createTerminalApp({ commands: command.registry([greet]) });
+await app.run(['greet', '--name', 'Alice', '--name', 'Bob']); // Hello, Alice and Bob!
+```
+
+Here `options.name` is `['Alice', 'Bob']` and `payload` is the string `'Alice and Bob'`. Both forms of `command.define` return a `DefinedCommand`.
+
+If the payload determines which resources to open, add `resolveMetadata(payload, metadata)` to `behavior`. It returns the metadata for `createContext`. TypeScript infers the payload type for both `resolveMetadata` and the handler regardless of declaration order. See the [command lifecycle](https://woodger.org/icore/reference/command-lifecycle).
 
 ### Resource management
 
+#### `createCommand.withTypes<Bindings>(options?)`
+
+Use a typed builder when commands share dependencies. Its `registry` and `run` methods accept only commands created by that builder. Pass `{ metadataRequired: true }` to require metadata on every command and after metadata resolution.
+
+In the `size` command below, `metadata` names a file, `createContext` opens it and `handle` receives the open file as `context`.
+
+#### `createContext(prepared, scope)`
+
+This callback belongs to `createTerminalApp`. Read the validated arguments and metadata from `prepared`. Return the dependencies for the handler, directly or in a promise.
+
 #### `scope.defer(cleanup)`
 
-The `defer` method of a `ResourceScope` accepts a `() => void | Promise<void>` callback and returns `void`. Register cleanup immediately after acquiring each resource, while the owning `createContext` or `serve` callback is still running.
+Registers a callback on the current `ResourceScope`. Call it as soon as a resource is available, while `createContext` or `serve` is running. A cleanup may be synchronous or return a `Promise<void>`.
 
 ```ts
 import { open, type FileHandle } from 'node:fs/promises';
@@ -360,44 +386,40 @@ process.exitCode = await app.run(['size']);
 
 The terminal keeps the file open through the final write. On success or failure, callbacks run once in reverse registration order, including after partial startup. Service resources close before context resources. If execution and cleanup both fail, the original failure comes first in the `AggregateError`.
 
-### Argument parsing
-
-#### `parseArgv(args, schema?, settings?)`
-
-Takes a `readonly string[]`, an optional `OptionsSchema` and optional `ParseArgvOptions`. Returns `ParsedArgv` with `positionals: string[]` and `options: Record<string, RawOptionValue>`. Raw values are strings, booleans or read-only arrays of those tokens. A missing option value appears as `true` until validation rejects it.
-
-- Use `--name value`, `--name=value` or a declared alias such as `-n value`. A value-taking option consumes the next token even if it starts with `-`, except for the `--` delimiter. Use `--name=--` to pass a literal `--`.
-- A lone `-`, an unknown single-letter alias and attached values such as `-n10` remain positional. Everything after `--` is positional.
-- `settings.allowGroupedFlags` defaults to `false`. Pass `{ allowGroupedFlags: true }` to parse [flag groups](#grouped-flags-and-repeatable-options) directly.
-
-#### `parseOptions(schema, values)`
-
-Pass the same schema and the raw `options` from `parseArgv` to one of the validators. When supplying raw input manually, use a scalar or a nonempty array for a repeatable option. Omit the key to indicate absence.
-
-| Function | Returns | Unknown options |
-| --- | --- | --- |
-| `parseOptions(schema, values)` | `InferOptions` with validated values and defaults | Rejected |
-| `parseOptionsDetailed(schema, values)` | `ParseOptionsResult` with `options` and `provided` | Rejected |
-| `parseOptionsSubsetDetailed(schema, values)` | `ParseOptionsSubsetResult` with `options`, `provided` and raw `rest` | Preserved in `rest` |
-
-```ts
-import { parseArgv, parseOptionsDetailed } from 'icore';
-
-const schema = {
-  limit: { type: 'number', alias: 'n', integer: true, min: 1, default: 10 }
-} as const;
-
-const raw = parseArgv(['-n', '10', '--', '-file'], schema);
-const { options, provided } = parseOptionsDetailed(schema, raw.options);
-
-console.log(options.limit, provided.limit, raw.positionals[0]); // 10 true -file
-```
-
 ### Presentation
 
 #### `createPresentation()`
 
-Returns a `Presentation`. Its `PresentationViewFactory` methods wrap application data in a `PresentationResult`. This is a `PresentationView` union distinguished by `type`. Use `isPresentationResult(value)` to check an unknown value.
+Returns a `Presentation` object. Use it to support several output formats with one handler. The handler chooses which fields to show. The terminal converts them to the format selected by the user.
+
+```ts
+import {
+  createCommand,
+  createPresentation,
+  createTerminalApp,
+  presentationFormatOptions
+} from 'icore';
+
+const command = createCommand();
+const presentation = createPresentation();
+const users = command.define({
+  path: ['users'],
+  options: presentationFormatOptions,
+  handle() {
+    return presentation.records([{ id: 42, name: 'Alice' }]);
+  }
+});
+
+const app = createTerminalApp({ commands: command.registry([users]), presentation });
+await app.run(['users', '--format', 'csv']);
+```
+
+```text
+id,name
+42,Alice
+```
+
+Each method below creates a `PresentationResult`. Use `isPresentationResult(value)` to check an unknown value.
 
 | Method | Input | Returns |
 | --- | --- | --- |
@@ -410,7 +432,7 @@ Returns a `Presentation`. Its `PresentationViewFactory` methods wrap application
 
 #### `presentation.render(result, format?)`
 
-`renderPresentationResult(result, format?)` returns the same string. The default format is `'table'`. Text passes through unchanged and an empty view always produces an empty string.
+Call this method to get a string without writing to stdout. The standalone function `renderPresentationResult(result, format?)` does the same. The default format is `'table'`. Text passes through unchanged and an empty view always produces an empty string.
 
 `presentation.formats` and `presentationFormats` list the supported `PresentationFormat` values (`'json'`, `'table'` and `'csv'`). Use `isPresentationFormat(value)` to check a value. Merge `presentationFormatOptions` into a command schema to add `--format` with a default of `'table'`.
 
@@ -421,36 +443,39 @@ Returns a `Presentation`. Its `PresentationViewFactory` methods wrap application
 | `csv.render(rows)` | `renderCsv(rows)` | Escaped CSV with a trailing newline for nonempty input. |
 | `csv.renderRow(row)` | `renderCsvRow(row)` | One escaped row without a trailing newline. |
 
-Use `PresentationRenderers` for the renderer collection. See [presentation and output](https://woodger.org/icore/examples/presentation-output) for a complete example.
+See the [presentation reference](https://woodger.org/icore/reference/presentation-primitives) and the [output example](https://woodger.org/icore/examples/presentation-output).
 
 ### Output
 
 #### `createOutput(options?)`
 
-Returns an `Output`. Both `OutputOptions` fields accept a `BackpressureTextSink`. Await each write before starting the next. Writers preserve the supplied text, including line breaks.
+Returns an `Output` for writing directly to streams. In a terminal command, return the result from `handle` and let `app.run` write it once.
+
+```ts
+import { createOutput } from 'icore';
+
+const output = createOutput();
+
+await output.write('Alice\n');
+await output.error('Skipped one invalid record.\n');
+```
+
+Both `OutputOptions` fields accept a `BackpressureTextSink`. Await each write before starting the next. Writers preserve the supplied text, including line breaks.
 
 | Option | Default | Method | Equivalent `TextWriter` call |
 | --- | --- | --- | --- |
 | `stdout` | `process.stdout` | `output.write(chunk)` | `output.stdout.write(chunk)` |
 | `stderr` | `process.stderr` | `output.error(chunk)` | `output.stderr.write(chunk)` |
 
-```ts
-import { createOutput, createPresentation } from 'icore';
-
-const presentation = createPresentation();
-const output = createOutput();
-const users = presentation.records([{ id: 42, name: 'Alice' }]);
-
-await output.write(presentation.render(users, 'csv'));
-```
-
 #### `createBackpressureTextWriter(sink)`
 
 Returns a `TextWriter` with a `write(chunk: string)` method. For Node.js writable streams, it waits for the write callback and, when needed, the `drain` event. For a custom sink, it awaits a returned promise or waits for `drain` when `write` returns `false` and the sink supports `once`.
 
-`createStdoutWriter(stdout?)` and `createStderrWriter(stderr?)` create individual writers that default to the corresponding process streams.
+`createStdoutWriter(stdout?)` and `createStderrWriter(stderr?)` create individual writers that default to the corresponding process streams. See [output writers](https://woodger.org/icore/reference/output-writers) for custom sinks.
 
 ### Errors
+
+`app.run` handles command failures through the [error policy](#terminalerrorpolicy). When you call a parser or a command directly, catch errors in your own code.
 
 #### `new IcoreError(code, message, details)`
 
@@ -491,6 +516,129 @@ Extends `Error`. Throw it when input violates an application rule. Both `isUsage
 | `resolveExitCode(error, context)` | Numeric exit code after the diagnostic write | `1` |
 
 `TerminalErrorContext` identifies the failing `phase` and carries the original `args`, `prepared` command or `shortcut` when available. The possible `TerminalErrorPhase` values are `prepare`, `acquire`, `execute`, `render`, `write`, `cleanup` and `external`.
+
+### Direct execution
+
+Use `app.run(args)` for a CLI. For a test or a [custom host](https://woodger.org/icore/examples/custom-command-flow), you may want to inspect the selected command or use its result directly.
+
+| Call | Who creates and releases the context? | What do you get back? |
+| --- | --- | --- |
+| `app.run(args)` | Terminal | Exit code after output and cleanup |
+| `app.runPrepared(prepared)` | Terminal | Same exit code behavior, using input you already prepared |
+| `commands.runFromArgs(args, context)` | Caller | Handler result |
+| `commands.run(prepared, context)` | Caller | Handler result without parsing again |
+| `command.run(hello, args, context)` | Caller | Result of a single command without registering it first |
+
+#### `commands.prepare(args)`
+
+Parses and validates the arguments, then runs `prepare` and `resolveMetadata` if present. Returns a `Promise<PreparedCommand>` without creating context or calling the handler.
+
+#### `commands.run(prepared, context)`
+
+Runs a command you already prepared. Pass the original object back to the same registry. Supply `undefined` when the command needs no dependencies.
+
+To try this with the [`hello` registry](#commandregistrydefinitions), import only `createCommand` and replace `createTerminalApp` and `app.run` with these lines.
+
+```ts
+const prepared = await commands.prepare(['hello', '--name', 'Alice']);
+const text = await commands.run(prepared, undefined);
+
+console.log(prepared.name); // hello
+console.log(text.trim()); // Hello, Alice!
+```
+
+Direct runners return a promise of the handler result and reject on failure. Your code handles output and releases the context. The runner still awaits `serve` and releases service resources.
+
+#### Inspecting a command
+
+Use `commands.resolve(positionals)` for previously parsed positional arguments or `commands.resolveFromArgs(args)` for a full argument list. Both return a `ResolvedCommand` without validating option values or invoking hooks.
+
+For `users show` invoked through the alias `user`, `name` is `'users show'`, `path` is `['users', 'show']` and `matchedPath` is `['user']`. The result also includes the `command` and remaining `positionals`. Preparation adds `options`, `provided`, `payload` and `metadata`.
+
+- `isCommandName(commands.registry, value)` checks a canonical name.
+- `isPreparedCommandName(prepared, name)` narrows the prepared command by canonical name, even for an alias. Until narrowed, the supplied context must satisfy every possible handler.
+
+#### Terminal methods for prepared commands
+
+| Method | Behavior |
+| --- | --- |
+| `app.prepare(args)` | Returns a `Promise<PreparedCommand>`. Rejects invalid input and shortcuts. Use `app.run` for help and version. |
+| `app.runPrepared(prepared)` | Creates context, executes, writes output and cleans up. Returns a `Promise<number>`. |
+| `app.writePreparedOutput(prepared, output)` | Writes an existing result. Returns a `Promise<void>` and rejects with the original error. |
+| `app.tryWritePreparedOutput(prepared, output)` | Returns a `Promise<TerminalOutputAttempt>` with `{ ok: true }` or `{ ok: false, phase, error }`. The phase is `render` or `write`. |
+| `app.reportError(error, context?)` | Writes a diagnostic and returns a `Promise<number>`. The default phase is `external`. |
+
+Both output methods bypass the error policy. Some output may already have reached stdout when a write fails. See [two-phase execution](https://woodger.org/icore/reference/two-phase-primitives).
+
+#### Standalone functions
+
+You can also import the three builder functions directly from `icore`. For example, `defineCommand(definition)` does the same work as `command.define(definition)`.
+
+For the methods on `commands`, pass `commands.registry` as the first argument to the standalone function. You can also create this `CommandRegistry` with `defineCommandRegistry(definitions)`. Its `commands` and `commandNames` fields list descriptors and canonical names.
+
+| Method | Standalone function |
+| --- | --- |
+| `command.define(definition)` | `defineCommand(definition)` |
+| `command.define(spec, behavior)` | `defineCommand(spec, behavior)` |
+| `command.registry(definitions)` | `createCommands(definitions)` |
+| `command.run(hello, args, context)` | `runCommand(hello, args, context)` |
+| `commands.resolve(positionals)` | `resolveCommand(registry, positionals)` |
+| `commands.resolveFromArgs(args)` | `resolveCommandFromArgs(registry, args)` |
+| `commands.prepare(args)` | `prepareCommandFromArgs(registry, args)` |
+| `commands.run(prepared, context)` | `runPreparedCommand(registry, prepared, context)` |
+| `commands.runFromArgs(args, context)` | `runCommandFromRegistry(registry, args, context)` |
+
+### Argument parsing
+
+`parseArgv` separates option tokens from positional arguments. `parseOptions` converts the tokens to validated values. Use these functions to [parse arguments](https://woodger.org/icore/reference/cli-argument-syntax) outside a command. `app.run` already performs both steps.
+
+#### `parseArgv(args, schema?, settings?)`
+
+Takes a `readonly string[]`, an optional `OptionsSchema` and optional `ParseArgvOptions`. Returns `ParsedArgv` with `positionals: string[]` and `options: Record<string, RawOptionValue>`. Raw values are strings, booleans or read-only arrays of those tokens. A missing option value appears as `true` until validation rejects it.
+
+- Use `--name value`, `--name=value` or a declared alias such as `-n value`. A value-taking option consumes the next token even if it starts with `-`, except for the `--` delimiter. Use `--name=--` to pass a literal `--`.
+- A lone `-`, an unknown single-letter alias and attached values such as `-n10` remain positional. Everything after `--` is positional.
+- `settings.allowGroupedFlags` defaults to `false`. Pass `{ allowGroupedFlags: true }` to parse [flag groups](#grouped-flags-and-repeatable-options) directly.
+
+#### `parseOptions(schema, values)`
+
+Pass the same schema and the raw `options` from `parseArgv` to one of the validators. When supplying raw input manually, use a scalar or a nonempty array for a repeatable option. Omit the key to indicate absence.
+
+| Function | Returns | Unknown options |
+| --- | --- | --- |
+| `parseOptions(schema, values)` | `InferOptions` with validated values and defaults | Rejected |
+| `parseOptionsDetailed(schema, values)` | `ParseOptionsResult` with `options` and `provided` | Rejected |
+| `parseOptionsSubsetDetailed(schema, values)` | `ParseOptionsSubsetResult` with `options`, `provided` and raw `rest` | Preserved in `rest` |
+
+```ts
+import { parseArgv, parseOptionsDetailed } from 'icore';
+
+const schema = {
+  limit: { type: 'number', alias: 'n', integer: true, min: 1, default: 10 }
+} as const;
+
+const raw = parseArgv(['-n', '10', '--', '-file'], schema);
+const { options, provided } = parseOptionsDetailed(schema, raw.options);
+
+console.log(raw.options['limit']); // "10" before validation
+console.log(options.limit, provided.limit, raw.positionals[0]); // 10 true -file
+```
+
+### TypeScript types
+
+TypeScript infers the types in the examples. Import these types from `icore` when you need an explicit annotation. See the [package entry point](./src/index.ts) for all exports.
+
+| What you want to describe | Types |
+| --- | --- |
+| A command declaration | `CommandDefinition` for one argument, `CommandSpec` and `CommandBehavior` for two |
+| Shared application types | `CommandTypeBindings` supplies `context`, `result` and `metadata` to a `BoundCommand` builder. Include `undefined` in `result` for services. Use `BoundCommandDefinition` for exported declarations. |
+| A route | `CommandPath` lists path words. `CommandName<C>` is the canonical name. `CommandAcceptedPath<C>` includes aliases. `PreparedRoute<C>` describes one member of the `PreparedCommand` union. |
+| Callback input | `PreparedCommandInput` for `prepare`. `CommandInput` adds `payload` and `context` for `handle` and `serve`. |
+| Types from a command `C` | `CommandContext<C>`, `CommandPayload<C>` and the awaited `CommandResult<C>`. `SharedCommandContext<C>` satisfies all handlers in a union. |
+| Options | An `OptionsSchema` maps names to `OptionDefinition` values. `InferOptions` and `InferProvidedOptions` give the values and presence flags. `MergeOptionsSchemas` combines schema types. Use `as const` to preserve literal choices. |
+| Terminal configuration | `TerminalAppOptions` describes the app settings, including `TerminalShortcuts`. |
+| Handler output | `TerminalCommandOutput` covers strings, `AsyncIterable<string>`, `PresentationResult` and `undefined`. `isTerminalCommandOutput(value)` checks the shape. The writer checks each streamed chunk. |
+| Presentation | `PresentationViewFactory` creates a `PresentationView` distinguished by `type`. `PresentationRenderers` describes the available renderers. |
 
 ## Standards
 
