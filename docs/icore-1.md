@@ -1,11 +1,17 @@
-# icore — Command-Line Interfaces for Node.js Applications
+**WOODGER INC.**
 
-## Requirements for Unambiguous Invocation, Allocation of Responsibilities, and Order of Execution
+DRAFT ORGANIZATIONAL STANDARD
+
+# ICORE 1
+
+**Working Draft 0.1**
+
+## Node.js applications — Command-line interfaces — Requirements for architecture, invocation and execution
 
 | Item | Specification |
 | --- | --- |
-| Document type | Draft organizational standard |
-| Revision | 0.1, 16 December 2026 |
+| Draft date | 2026-12-16 |
+| Proposed designation | ICORE 1:2026, subject to approval and publication in 2026 |
 | Status | For discussion only. Not approved. No effective date has been set. |
 | Reference implementation | [icore 4.1.0](https://github.com/Woodger-Inc/icore/tree/4.1.0) |
 | Subject of assessment | An application build with a specified entry point, command registry, and terminal configuration |
