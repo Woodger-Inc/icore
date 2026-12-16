@@ -12,7 +12,7 @@ function setup() {
   const events: string[] = [];
   const search = defineCommand({
     path: ['items', 'search'],
-    aliases: [['find']],
+    aliases: [['find'], ['catalog', 'find']],
     allowExtraPositionals: true,
     options: {
       query: { type: 'string', required: true, alias: 'q' },
@@ -90,14 +90,15 @@ describe('createTerminalApp', () => {
     const { app, events } = setup();
 
     for (const args of [
-      ['--help'], ['items', '-h'], ['find', '--help'], ['items', 'search', '--raw', '-h'],
-      ['items', 'search', '-v'], ['--version']
+      ['--help'], ['items', '-h'], ['catalog', '--help'], ['find', '--help'],
+      ['items', 'search', '--raw', '-h'], ['items', 'search', '-v'], ['--version']
     ]) {
       assert.equal(await app.run(args), 0);
     }
 
     assert.deepEqual(events, [
-      '/', 'items/', 'find/items search', 'items search/items search', 'version', 'version'
+      '/', 'items/', 'catalog/', 'find/items search', 'items search/items search',
+      'version', 'version'
     ]);
   });
 

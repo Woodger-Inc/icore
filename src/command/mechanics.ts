@@ -1,22 +1,19 @@
 /**
- * The registry selects the longest matching path before parsing options. If validation fails, the
- * error stays with that command and the search stops.
- *
- * This module validates input, binds each prepared invocation to its registry and passes it to the
- * handler. The lifecycle module coordinates resource cleanup and output delivery.
+ * Binds commands to a registry, validates input and tracks prepared invocations by identity.
+ * Routing selects the command and parses its arguments. The lifecycle module coordinates
+ * execution, resource cleanup and output delivery.
  */
 
-import { isShortcutToken, parseArgv, validateAliases } from '../argv/parser';
+import { validateAliases } from '../argv/parser';
 import { IcoreError } from '../errors/icore-error';
 import { parseOptionsDetailed } from '../options/parser';
-import type { OptionsSchema, RawOptionValue } from '../options/schema';
+import type { OptionsSchema } from '../options/schema';
 import {
   commandHooks,
   createDescriptor,
   defineCommand,
   type BoundDefinition,
   type BoundDefineCommand,
-  type CommandAcceptedPath,
   type CommandName,
   type CommandPath,
   type CommandPayload,
@@ -27,6 +24,16 @@ import {
   type SharedCommandContext
 } from './definition';
 import { runWithResources, type ExecutionHost, type Outcome } from './lifecycle';
+import {
+  commandPathToName,
+  createCommandRoutes,
+  parseCommandArgs,
+  requireResolvedCommand,
+  resolvePositionals,
+  type CommandRoute,
+  type Invocation,
+  type ResolvedCommand
+} from './routing';
 
 export {
   defineCommand,
@@ -45,6 +52,7 @@ export {
   type PreparedCommandInput,
   type SharedCommandContext
 } from './definition';
+export type { Invocation, ResolvedCommand } from './routing';
 
 declare const registryBrand: unique symbol;
 declare class PreparationIdentity {
@@ -56,15 +64,6 @@ export type CommandRegistry<T extends readonly DefinedCommand[]> = {
   readonly [registryBrand]: true;
   readonly commands: Readonly<T>;
   readonly commandNames: readonly CommandName<T[number]>[];
-};
-
-/** The selected command, the path used to invoke it and the remaining positional arguments. */
-export type ResolvedCommand<C extends DefinedCommand> = {
-  readonly name: CommandName<C>;
-  readonly path: C['path'];
-  readonly matchedPath: CommandAcceptedPath<C>;
-  readonly command: C;
-  readonly positionals: readonly string[];
 };
 
 /** A validated invocation. Only the registry that prepared it can run it. */
@@ -121,11 +120,6 @@ export type BoundCommand<T extends CommandTypeBindings> = {
     args: readonly string[],
     context: T['context']
   ): Promise<CommandResult<C>>;
-};
-
-type CommandRoute<C extends DefinedCommand> = {
-  command: C;
-  matchedPath: CommandAcceptedPath<C>;
 };
 
 const commandRoutesByRegistry = new WeakMap<object, readonly CommandRoute<DefinedCommand>[]>();
@@ -277,23 +271,8 @@ export function resolveCommand<
   registry: CommandRegistry<TCommands>,
   positionals: readonly string[]
 ): ResolvedCommand<TCommands[number]> {
-  for (const route of commandRoutes(registry)) {
-    const resolved = resolveCommandRoute(route, positionals);
-
-    if (resolved !== undefined) {
-      return resolved;
-    }
-  }
-
-  throw createUnknownCommandError(positionals);
+  return resolvePositionals(commandRoutes(registry), positionals);
 }
-
-/** The shared parse result for a command and its help and version flags. */
-export type Invocation<C extends DefinedCommand> = {
-  readonly resolved: ResolvedCommand<C> | undefined;
-  readonly positionals: readonly string[];
-  readonly options: Record<string, RawOptionValue>;
-};
 
 /**
  * Selects a path before parsing options against its schema. A shortcut at the root or a known group
@@ -304,47 +283,7 @@ export function parseInvocation<T extends readonly DefinedCommand[]>(
   args: readonly string[],
   shortcuts: OptionsSchema = {}
 ): Invocation<T[number]> {
-  const routes = commandRoutes(registry);
-  const route = findMatchingRawCommandRoute(routes, args);
-
-  if (!route) {
-    const positionals = commandPositionalsBeforeOptions(args);
-    const firstOption = args[positionals.length];
-
-    if (firstOption !== undefined && isShortcutToken(firstOption, shortcuts)) {
-      const group = routes.some((route) => commandPathMatchesArgs(positionals, route.matchedPath));
-
-      if (positionals.length > 0 && !group) {
-        throw createUnknownCommandError(positionals);
-      }
-
-      const argv = parseArgv(args, shortcuts);
-
-      if (argv.positionals.length !== positionals.length) {
-        throw createUnexpectedArgumentError(firstOption);
-      }
-
-      return { resolved: undefined, ...argv };
-    }
-
-    const interrupted = findOptionBeforeMatchingCommandPath(routes, args);
-    const unexpected = positionals.length === 0 ? firstOption : interrupted;
-
-    if (unexpected !== undefined) {
-      throw createUnexpectedArgumentError(unexpected);
-    }
-
-    throw createUnknownCommandError(positionals);
-  }
-
-  const argv = parseArgv(args, { ...route.command.options, ...shortcuts });
-  const resolved = resolveCommandRoute(route, argv.positionals);
-
-  if (!resolved) {
-    throw createUnknownCommandError(argv.positionals);
-  }
-
-  return { resolved, ...argv };
+  return parseCommandArgs(commandRoutes(registry), args, shortcuts);
 }
 
 /** Selects a command from raw arguments without validating option values or calling hooks. */
@@ -352,13 +291,9 @@ export function resolveCommandFromArgs<T extends readonly DefinedCommand[]>(
   registry: CommandRegistry<T>,
   args: readonly string[]
 ): ResolvedCommand<T[number]> {
-  const { resolved, positionals } = parseInvocation(registry, args);
+  const invocation = parseInvocation(registry, args);
 
-  if (!resolved) {
-    throw createUnknownCommandError(positionals);
-  }
-
-  return resolved;
+  return requireResolvedCommand(invocation);
 }
 
 /**
@@ -464,12 +399,7 @@ export async function prepareInvocation<T extends readonly DefinedCommand[]>(
   registry: CommandRegistry<T>,
   invocation: Invocation<T[number]>
 ): Promise<PreparedCommand<T[number]>> {
-  const { resolved, options: rawOptions } = invocation;
-
-  if (!resolved) {
-    throw createUnknownCommandError(invocation.positionals);
-  }
-
+  const resolved = requireResolvedCommand(invocation);
   const { command } = resolved;
 
   if (resolved.positionals.length > 0 && command.allowExtraPositionals !== true) {
@@ -493,7 +423,7 @@ export async function prepareInvocation<T extends readonly DefinedCommand[]>(
     );
   }
 
-  const parsed = parseOptionsDetailed(command.options, rawOptions);
+  const parsed = parseOptionsDetailed(command.options, invocation.options);
   const input = Object.freeze({
     options: Object.freeze(parsed.options),
     provided: Object.freeze(parsed.provided),
@@ -522,51 +452,6 @@ export async function prepareInvocation<T extends readonly DefinedCommand[]>(
   return prepared;
 }
 
-/** Joins the path segments to form the public command name. */
-function commandPathToName(path: readonly string[]): string {
-  return path.join(' ');
-}
-
-/** Lists canonical paths and aliases together, longest first. */
-function createCommandRoutes<TCommand extends DefinedCommand>(
-  commands: readonly TCommand[]
-): CommandRoute<TCommand>[] {
-  const routes: CommandRoute<TCommand>[] = [];
-  const commandNames = new Set<string>();
-
-  for (const command of commands) {
-    appendCommandRoute(routes, commandNames, command, command.path);
-
-    for (const alias of command.aliases ?? []) {
-      appendCommandRoute(routes, commandNames, command, alias);
-    }
-  }
-
-  return routes.sort(
-    (left, right) => right.matchedPath.length - left.matchedPath.length
-  );
-}
-
-/** Checks for name collisions across canonical paths and aliases before adding a route. */
-function appendCommandRoute<TCommand extends DefinedCommand>(
-  routes: CommandRoute<TCommand>[],
-  commandNames: Set<string>,
-  command: TCommand,
-  matchedPath: CommandPath
-): void {
-  const name = commandPathToName(matchedPath);
-
-  if (commandNames.has(name)) {
-    throw createDuplicateCommandError(name);
-  }
-
-  commandNames.add(name);
-  routes.push({
-    command,
-    matchedPath: matchedPath as CommandAcceptedPath<TCommand>
-  });
-}
-
 /** Looks up routes by the identity of the original registry object. */
 function commandRoutes<
   const TCommands extends readonly DefinedCommand[]
@@ -580,121 +465,6 @@ function commandRoutes<
   }
 
   return cached as readonly CommandRoute<TCommands[number]>[];
-}
-
-/** Finds the flag that interrupted an otherwise matching path so the error can name it. */
-function findOptionBeforeMatchingCommandPath<
-  TCommand extends DefinedCommand
->(
-  routes: readonly CommandRoute<TCommand>[],
-  args: readonly string[]
-): string | undefined {
-  for (const route of routes) {
-    for (let index = 0; index < route.matchedPath.length; index += 1) {
-      const arg = args[index];
-
-      if (arg === route.matchedPath[index]) {
-        continue;
-      }
-
-      if (arg !== undefined && isOptionBeforeCommand(arg)) {
-        return arg;
-      }
-
-      break;
-    }
-  }
-
-  return undefined;
-}
-
-/** Selects the first matching prefix from routes sorted by descending path length. */
-function findMatchingRawCommandRoute<TCommand extends DefinedCommand>(
-  routes: readonly CommandRoute<TCommand>[],
-  args: readonly string[]
-): CommandRoute<TCommand> | undefined {
-  for (const route of routes) {
-    if (commandPathMatchesArgs(route.matchedPath, args)) {
-      return route;
-    }
-  }
-
-  return undefined;
-}
-
-/** Separates the matched path from the remaining arguments and preserves the canonical name. */
-function resolveCommandRoute<TCommand extends DefinedCommand>(
-  route: CommandRoute<TCommand>,
-  positionals: readonly string[]
-): ResolvedCommand<TCommand> | undefined {
-  const extraPositionals = resolveMatchingCommandPositionals(
-    route.matchedPath,
-    positionals
-  );
-
-  if (extraPositionals === undefined) {
-    return undefined;
-  }
-
-  return {
-    name: commandPathToName(route.command.path) as CommandName<TCommand>,
-    path: route.command.path,
-    matchedPath: route.matchedPath,
-    command: route.command,
-    positionals: extraPositionals
-  };
-}
-
-/** Returns the remaining arguments only if the entire path matches. */
-function resolveMatchingCommandPositionals(
-  path: readonly string[],
-  positionals: readonly string[]
-): string[] | undefined {
-  for (let index = 0; index < path.length; index += 1) {
-    if (positionals[index] !== path[index]) {
-      return undefined;
-    }
-  }
-
-  return positionals.slice(path.length);
-}
-
-/** Marks the missing command explicitly in diagnostics for empty input. */
-function formatCommandPositionals(positionals: readonly string[]): string {
-  return positionals.length === 0 ? '<empty>' : positionals.join(' ');
-}
-
-/**
- * Compares the argument prefix with the path without parsing or copying the remaining arguments.
- */
-function commandPathMatchesArgs(path: readonly string[], args: readonly string[]): boolean {
-  for (let index = 0; index < path.length; index += 1) {
-    if (args[index] !== path[index]) {
-      return false;
-    }
-  }
-
-  return true;
-}
-
-/** Collects the words before the first flag to identify a possible command group. */
-function commandPositionalsBeforeOptions(args: readonly string[]): string[] {
-  const positionals: string[] = [];
-
-  for (const arg of args) {
-    if (isOptionBeforeCommand(arg)) {
-      break;
-    }
-
-    positionals.push(arg);
-  }
-
-  return positionals;
-}
-
-/** A lone dash counts as a positional argument. */
-function isOptionBeforeCommand(arg: string): boolean {
-  return arg !== '-' && arg.startsWith('-');
 }
 
 /** Records the expected path and the arguments supplied to a direct invocation. */
@@ -712,44 +482,6 @@ function createCommandPathMismatchError(
       command,
       path: [...path],
       positionals: [...positionals]
-    }
-  );
-}
-
-/** Preserves the input words for the unknown command error. */
-function createUnknownCommandError(positionals: readonly string[]): IcoreError<'UNKNOWN_COMMAND'> {
-  const command = formatCommandPositionals(positionals);
-
-  return new IcoreError(
-    'UNKNOWN_COMMAND',
-    `Unknown command: ${command}`,
-    {
-      reason: 'unresolved',
-      command,
-      positionals: [...positionals]
-    }
-  );
-}
-
-/** Identifies the flag that appeared before the end of the command path. */
-function createUnexpectedArgumentError(argument: string): IcoreError<'UNEXPECTED_ARGUMENT'> {
-  return new IcoreError(
-    'UNEXPECTED_ARGUMENT',
-    `Unexpected argument '${argument}'`,
-    {
-      reason: 'option-before-command',
-      argument
-    }
-  );
-}
-
-/** Reports a path collision during registration. */
-function createDuplicateCommandError(command: string): IcoreError<'DUPLICATE_COMMAND'> {
-  return new IcoreError(
-    'DUPLICATE_COMMAND',
-    `Unexpected duplicate command '${command}'`,
-    {
-      command
     }
   );
 }

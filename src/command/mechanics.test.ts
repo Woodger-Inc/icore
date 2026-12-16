@@ -623,8 +623,15 @@ describe('resolveCommand', () => {
       'get-accounts',
       'extra'
     ]);
+    const fromArgs = resolveCommandFromArgs(commandRegistry, [
+      'users',
+      'get-accounts',
+      '--',
+      'extra'
+    ]);
 
     assert.strictEqual(resolved.command, aliasedCommand);
+    assert.deepStrictEqual(fromArgs, resolved);
     assert.strictEqual(resolved.name, 'account list');
     assert.deepStrictEqual(resolved.matchedPath, [
       'users',
@@ -635,6 +642,29 @@ describe('resolveCommand', () => {
 });
 
 describe('resolveCommandFromArgs', () => {
+  test('distinguishes a flag interrupting an alias from a flag after an unknown group', () => {
+    const list = defineCommand({
+      path: ['list'],
+      aliases: [['users', 'accounts', 'list']],
+      options: {},
+      handle() {}
+    });
+    const commands = createCommands([list]);
+
+    assert.throws(() => commands.resolveFromArgs(['users', 'accounts', '--raw', 'list']), {
+      code: 'UNEXPECTED_ARGUMENT',
+      details: { reason: 'option-before-command', argument: '--raw' }
+    });
+    assert.throws(() => commands.resolveFromArgs(['users', 'missing', '--raw']), {
+      code: 'UNKNOWN_COMMAND',
+      details: {
+        reason: 'unresolved',
+        command: 'users missing',
+        positionals: ['users', 'missing']
+      }
+    });
+  });
+
   test('resolves commands from raw args using command option schemas', () => {
     const command = defineCommand({
       path: ['users', 'get-accounts'],
