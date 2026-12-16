@@ -28,7 +28,7 @@ DRAFT ORGANIZATIONAL STANDARD
 
 ## 2. Status of provisions and terminology
 
-**2.1.** Sections 1–9 apply to assessments conducted under this draft. Annexes A and B are informative. Pending approval, the provisions of this document have no effect on the existing contracts of released software versions.
+**2.1.** Sections 1–9 apply to assessments conducted under this draft. Annexes A and B are informative. Figures are informative unless expressly designated as normative. In the event of a discrepancy between a figure and a normative provision, the normative provision prevails. Pending approval, the provisions of this document have no effect on the existing contracts of released software versions.
 
 **2.2.** The term **MUST** denotes a mandatory requirement. **MUST NOT** denotes a prohibition. **MAY** denotes permission. A conditional requirement is subject to assessment whenever its stated condition holds. These terms have the meanings specified in this clause when written in uppercase, following the conventions of [RFC 2119](https://www.rfc-editor.org/rfc/rfc2119.html) and [RFC 8174](https://www.rfc-editor.org/rfc/rfc8174.html).
 
@@ -77,6 +77,34 @@ DRAFT ORGANIZATIONAL STANDARD
 
 **3.2.4.** The adapter and the core are responsible for checking the form of identifiers, the number of operands, and the admissibility of option combinations. Responsibility for verifying the existence of an object, the caller's permissions, and the admissibility of a state transition MUST remain with the application operation and its governing rules. Preliminary input validation does not discharge the application operation from these obligations.
 
+```text
+Outer layers                           | Inner layers
+                                       |
+argv -> CLI core -> CLI adapter        |
+                        |              |
+                        +-- request ------> Input port
+                                       |        |
+                                       |        v
+Presentation <--- result or failure ------- Application operation
+     |                                 |
+     +-- result ------> stdout         |
+     +-- diagnostic --> stderr         |
+```
+
+*Figure 2 — Application boundary and data flow for a one-shot command. The arrows indicate the direction of data transfer. In Table B.2, case 01, both invocations deliver the same request to the same input port.*
+
+*Table 1 (informative) — Transfers across the application boundary under Clauses 3.2.1 and 3.2.2.*
+
+| Data | Direction | Permitted |
+| --- | --- | --- |
+| Application request defined by the input port | Inward | Yes |
+| Application result or failure | Outward | Yes |
+| Raw argument vector (`argv`) | Inward | No |
+| Command descriptor | Inward | No |
+| Prepared invocation | Inward | No |
+| Resource management object supplied by the core | Inward | No |
+| Terminal output instructions | Inward | No |
+
 ## 4. Command registration and selection
 
 **4.1.** For each entry point, the application MUST establish a single registry for commands and services. Each path MUST identify exactly one descriptor. Any path collision, including one between an alias and another command's canonical path, results in rejection before dispatch begins.
@@ -90,6 +118,43 @@ DRAFT ORGANIZATIONAL STANDARD
 **4.5.** The core MUST select the longest registered path that matches the beginning of the vector by whole elements. Matching is case-sensitive. Once a path has been selected, only the schema of the corresponding descriptor and the shared help and version options apply. The core MUST NOT fall back to a shorter path in response to an error.
 
 **4.6.** In the absence of a matching path, the caller MAY request help or version information at the root or for a known command group in accordance with Section 6. A known group is a nonempty proper prefix of a registered path. In all other cases, the absence of a matching path results in a preparation failure.
+
+```text
+argv
+  |
+  v
+Find the longest matching path in the shared registry
+  |
+  +-- no match --> Valid help or version request
+  |                at the root or for a known group (6.2)?
+  |                  |
+  |                  +-- yes --> Respond
+  |                  +-- no ---> Reject
+  |
+  +-- match --> Select the descriptor and its schema
+                  |
+                  v
+                Parse once, checking option names
+                and occurrence counts ---------- error --> Reject
+                  |
+                  v
+                Check help and version (6.3, 6.4)
+                  |
+                  +-- invalid request -------------------> Reject
+                  +-- valid request ---------------------> Respond
+                  |
+                  | neither requested
+                  v
+                Validate operands and options -- error --> Reject
+                  |
+                  v
+                Follow the descriptor's execution mode
+                  |
+                  +-- one-shot command (7.3.1)
+                  +-- service (7.3.2)
+```
+
+*Figure 3 — Command resolution and dispatch. The selected schema includes the shared help and version options. “Respond” denotes delivery of help or version information without resource acquisition. Rejection precludes a fallback to a shorter path. Both execution modes proceed to preparation as shown in Figure 4.*
 
 ## 5. Argument syntax and interpretation
 
@@ -183,7 +248,7 @@ argv -> route -> parse -> mode
                                             cleanup -> done
 ```
 
-*Figure 2 — Normal execution sequence. The corresponding steps are omitted where the application supplies no preparation function, metadata, context factory, or result. Section 8 governs the handling of failures.*
+*Figure 4 — Normal execution sequence. The corresponding steps are omitted where the application supplies no preparation function, metadata, context factory, or result. Section 8 governs the handling of failures.*
 
 **7.4.** The party acquiring a resource MUST register a cleanup action immediately upon acquisition and before proceeding to the next action that could fail. If a factory fails before handing a resource to its caller, the factory retains responsibility for cleanup of any resources acquired during the incomplete operation.
 
@@ -202,6 +267,38 @@ argv -> route -> parse -> mode
 **8.4.** Where a primary failure is followed by one or more cleanup failures, the core MUST retain the primary failure as the first error in the aggregate and preserve its original phase. In the absence of a preceding failure, a cleanup failure is attributed to the cleanup phase. Final diagnostics are issued after all registered cleanup actions have completed.
 
 **8.5.** On normal completion, including successful delivery of help or version information, the entry point MUST return exit status 0. On failure, it MUST return a nonzero exit status. The application specifies the assignment of nonzero exit statuses. If the diagnostic output facility fails, control and information about the failure pass to the entry point. Error handling MUST NOT recursively invoke the same failed facility.
+
+```text
+Action                               Pending releases      Errors in order
+---------------------------------    ------------------    ---------------
+Acquire A and register cleanup       A                     -
+    |
+    v
+Acquire B and register cleanup       B, A                  -
+    |
+    v
+Acquire C and register cleanup       C, B, A               -
+    |
+    v
+Handle -> Render -> Write fails      C, B, A               E1
+    |
+    v
+Release C                            B, A                  E1
+    |
+    v
+Release B fails                      A                     E1, E2
+    |
+    v
+Release A                            -                     E1, E2
+    |
+    v
+Aggregate [E1, E2] (primary phase = write)
+    |
+    v
+Diagnostics on stderr -> Nonzero exit status
+```
+
+*Figure 5 — Resource release following a write failure. Pending releases are listed in execution order after each step. When the release of B fails (E2), cleanup proceeds to A. The write failure (E1) remains the first error in the aggregate and determines the reported phase (Clauses 7.6 and 8.4).*
 
 ## 9. Conformance assessment
 
