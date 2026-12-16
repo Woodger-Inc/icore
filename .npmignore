@@ -1,5 +1,4 @@
-docs/examples/
-docs/icore-1.md
+docs/
 src/
 package-lock.json
 tsconfig.json

@@ -12,7 +12,7 @@ Version boundaries from `1.0.12` through `1.0.19` were checked against npm `gitH
 
 ## [4.1.0] - 2026-12-16
 
-**TypeScript compatibility warning.** This minor release includes breaking changes to public types. Both CLI features are opt-in, but existing TypeScript code may need changes even when the features are disabled. See the [4.1 migration notes](docs/migration-4.md#upgrading-from-40-to-41).
+**TypeScript compatibility warning.** This minor release includes breaking changes to public types. Both CLI features are opt-in, but existing TypeScript code may need changes even when the features are disabled. See the [4.1 migration notes](https://github.com/Woodger-Inc/icore/blob/4.1.0/docs/migration-4.md#upgrading-from-40-to-41).
 
 ### Added
 
@@ -33,7 +33,7 @@ Version boundaries from `1.0.12` through `1.0.19` were checked against npm `gitH
 
 ## [4.0.0] - 2026-12-12
 
-See the [migration guide](docs/migration-4.md) for the new declaration and execution contracts.
+See the [migration guide](https://github.com/Woodger-Inc/icore/blob/4.0.0/docs/migration-4.md) for the new declaration and execution contracts.
 
 ### Removed
 
